@@ -14,6 +14,7 @@ const loadError = ref('')
 const statusFilter = ref('全部')
 const subjectFilter = ref('全部')
 const showDialog = ref(false)
+const editingQuestion = ref<WrongQuestion | null>(null)
 const analyzing = ref<number | null>(null)
 const activeAnalysis = ref<{ title: string; analysis: WrongAnalysis } | null>(null)
 
@@ -80,6 +81,10 @@ async function analyze(question: WrongQuestion): Promise<void> {
   } finally {
     analyzing.value = null
   }
+}
+
+function openEdit(question: WrongQuestion): void {
+  editingQuestion.value = question
 }
 
 async function review(question: WrongQuestion): Promise<void> {
@@ -187,6 +192,7 @@ async function remove(question: WrongQuestion): Promise<void> {
                 {{ analyzing === question.id ? '分析中…' : 'AI 分析' }}
               </button>
               <button class="outline-button" type="button" @click="review(question)">复习完成</button>
+              <button class="outline-button" type="button" @click="openEdit(question)">编辑</button>
               <button class="outline-button" type="button" @click="toggleStatus(question)">
                 {{ question.status === '已掌握' ? '待复习' : '已掌握' }}
               </button>
@@ -217,6 +223,12 @@ async function remove(question: WrongQuestion): Promise<void> {
     </template>
 
     <WrongQuestionDialog v-if="showDialog" @close="showDialog = false" @saved="load" />
+    <WrongQuestionDialog
+      v-if="editingQuestion"
+      :question="editingQuestion"
+      @close="editingQuestion = null"
+      @saved="editingQuestion = null; load()"
+    />
     <WrongAnalysisDialog
       v-if="activeAnalysis"
       :title="activeAnalysis.title"

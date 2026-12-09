@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt ruff
+      - name: Lint (undefined names / syntax)
+        run: ruff check backend/app backend/tests --select E9,F63,F7,F82
+      - name: Run tests
+        working-directory: backend
+        run: pytest -q
+      - name: Alembic baseline migration
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite:///./ci_migration.db
+        run: alembic upgrade head
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck and build
+        run: npm run build

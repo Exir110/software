@@ -24,6 +24,15 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class ProfileUpdate(BaseModel):
+    display_name: str = Field(min_length=1, max_length=64)
+
+
+class PasswordChangeRequest(BaseModel):
+    old_password: str
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -48,8 +57,15 @@ class SubjectOut(BaseModel):
     code: str
 
 
+class SubjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+    code: str = Field(default="", max_length=16)
+
+
 class KnowledgeOut(BaseModel):
     id: int
+    owner_id: int | None = None
+    is_custom: bool = False
     name: str
     subject_id: int
     subject: str
@@ -69,6 +85,13 @@ class KnowledgeCreate(BaseModel):
     difficulty: int = Field(default=3, ge=1, le=5)
 
 
+class KnowledgeUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    chapter: str | None = Field(default=None, max_length=64)
+    importance: int | None = Field(default=None, ge=1, le=5)
+    difficulty: int | None = Field(default=None, ge=1, le=5)
+
+
 class TaskOut(BaseModel):
     id: int
     title: str
@@ -83,6 +106,9 @@ class TaskOut(BaseModel):
     status: str
     priority: str
     mastery: float | None = None
+    started_at: datetime | None = None
+    accumulated_minutes: int = 0
+    elapsed_minutes: int = 0
     note: str = ""
 
 
@@ -124,6 +150,18 @@ class TaskUpdate(BaseModel):
         if value is None:
             return value
         return TaskCreate.validate_start_time(value)
+
+
+class TaskBatchRequest(BaseModel):
+    action: Literal["carry-over", "complete", "delete"]
+    ids: list[int] = Field(min_length=1, max_length=100)
+
+
+class TaskBatchOut(BaseModel):
+    action: str
+    affected: int
+    tasks: list["TaskOut"] = []
+    message: str
 
 
 class TaskCompleteRequest(BaseModel):
@@ -181,7 +219,9 @@ class WrongQuestionCreate(BaseModel):
 class WrongQuestionOut(BaseModel):
     id: int
     title: str
+    subject_id: int
     subject: str
+    knowledge_point_id: int | None = None
     knowledge_point: str | None = None
     source: str
     error_type: str
@@ -194,6 +234,10 @@ class WrongQuestionOut(BaseModel):
 
 
 class WrongQuestionUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=256)
+    subject_id: int | None = None
+    knowledge_point_id: int | None = None
+    source: str | None = Field(default=None, max_length=64)
     status: Literal["待复习", "已掌握"] | None = None
     error_type: str | None = Field(default=None, max_length=64)
     analysis: str | None = Field(default=None, max_length=2000)
@@ -282,6 +326,7 @@ class PlanPhaseOut(BaseModel):
     start: date
     end: date
     status: Literal["done", "current", "upcoming"]
+    completion_rate: int = 0
 
 
 class PlanWeekOut(BaseModel):
@@ -291,6 +336,7 @@ class PlanWeekOut(BaseModel):
     completed_tasks: int
     completion_rate: int
     minutes: int
+    study_days: int = 0
     avg_daily_tasks: float
     delta_week: int | None = None
     goals: list[WeeklyGoalOut]
@@ -319,6 +365,125 @@ class StudyRecordOut(BaseModel):
     correct_count: int
     total_count: int
     self_rating: int
+    source: str = "manual"
     mastery_delta: float | None = None
     note: str
     created_at: datetime
+
+
+class FocusSessionCreate(BaseModel):
+    task_id: int | None = None
+    planned_minutes: int = Field(ge=1, le=240)
+    actual_minutes: int = Field(ge=1, le=240)
+    started_at: datetime
+    ended_at: datetime
+    note: str = Field(default="", max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_times(self):
+        if self.ended_at <= self.started_at:
+            raise ValueError("ended_at must be after started_at")
+        if self.actual_minutes > self.planned_minutes:
+            raise ValueError("actual_minutes cannot exceed planned_minutes")
+        return self
+
+
+class FocusSessionOut(BaseModel):
+    id: int
+    task_id: int | None = None
+    task_title: str | None = None
+    planned_minutes: int
+    actual_minutes: int
+    started_at: datetime
+    ended_at: datetime
+    note: str
+    created_at: datetime
+
+
+class FocusStatsOut(BaseModel):
+    today_sessions: int
+    today_minutes: int
+    week_sessions: int
+    week_minutes: int
+    total_sessions: int
+    total_minutes: int
+
+
+class CalendarDayOut(BaseModel):
+    date: date
+    minutes: int
+    tasks_completed: int
+    pomodoros: int
+    studied: bool
+    level: int
+    badges: list[str] = []
+
+
+class CalendarOut(BaseModel):
+    month: str
+    days: list[CalendarDayOut]
+
+
+class WeeklyDayOut(BaseModel):
+    date: date
+    day: str
+    minutes: int
+    tasks_completed: int
+    pomodoros: int
+
+
+class WeeklyReportOut(BaseModel):
+    week_start: date
+    week_end: date
+    total_minutes: int
+    study_days: int
+    tasks_completed: int
+    tasks_total: int
+    completion_rate: int
+    pomodoros: int
+    daily: list[WeeklyDayOut]
+    weak_points: list[KnowledgeOut]
+    due_wrong_count: int
+    summary: str
+    provider: str
+
+
+class ReviewItemOut(BaseModel):
+    kind: Literal["wrong", "knowledge", "task"]
+    id: int
+    title: str
+    reason: str
+    action: str
+
+
+class ReviewQueueOut(BaseModel):
+    wrong_count: int
+    knowledge_count: int
+    task_count: int
+    items: list[ReviewItemOut]
+
+
+class HeatmapDayOut(BaseModel):
+    date: date
+    minutes: int
+    level: int
+
+
+class HeatmapOut(BaseModel):
+    days: list[HeatmapDayOut]
+    total_minutes: int
+    max_minutes: int
+
+
+class AchievementOut(BaseModel):
+    code: str
+    name: str
+    threshold_hours: int
+    unlocked: bool
+    progress: int
+
+
+class AchievementsOut(BaseModel):
+    total_minutes: int
+    total_hours: float
+    badges: list[AchievementOut]

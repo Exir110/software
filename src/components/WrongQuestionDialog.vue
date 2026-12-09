@@ -4,8 +4,11 @@ import { request } from '../api/client'
 import type { WrongQuestion } from '../api/types'
 import { loadMeta, meta, pointsOf } from '../stores/meta'
 import { notify } from '../stores/toast'
+import KnowledgePointSelect from './KnowledgePointSelect.vue'
 import ModalShell from './ModalShell.vue'
+import SubjectSelect from './SubjectSelect.vue'
 
+const props = defineProps<{ question?: WrongQuestion | null }>()
 const emit = defineEmits<{ close: []; saved: [question: WrongQuestion] }>()
 
 const form = reactive({
@@ -21,13 +24,21 @@ const points = computed(() => pointsOf(form.subject_id || null))
 
 onMounted(async () => {
   try {
-    await loadMeta()
+    await loadMeta(true)
   } catch (error) {
     notify((error as Error).message, 'error')
   } finally {
     loadingMeta.value = false
   }
-  if (meta.subjects.length) form.subject_id = meta.subjects[0].id
+  if (props.question) {
+    form.title = props.question.title
+    form.subject_id = props.question.subject_id
+    form.knowledge_point_id = props.question.knowledge_point_id
+    form.source = props.question.source
+    form.error_type = props.question.error_type
+  } else if (meta.subjects.length) {
+    form.subject_id = meta.subjects[0].id
+  }
 })
 
 watch(
@@ -53,17 +64,18 @@ async function submit(): Promise<void> {
   }
   saving.value = true
   try {
-    const question = await request<WrongQuestion>('/wrong-questions', {
-      method: 'POST',
-      body: {
-        title: form.title.trim(),
-        subject_id: form.subject_id,
-        knowledge_point_id: form.knowledge_point_id,
-        source: form.source.trim(),
-        error_type: form.error_type.trim(),
-      },
-    })
-    notify('错题已录入')
+    const body = {
+      title: form.title.trim(),
+      subject_id: form.subject_id,
+      knowledge_point_id: form.knowledge_point_id,
+      source: form.source.trim(),
+      error_type: form.error_type.trim(),
+    }
+    const question = await request<WrongQuestion>(
+      props.question ? `/wrong-questions/${props.question.id}` : '/wrong-questions',
+      { method: props.question ? 'PATCH' : 'POST', body },
+    )
+    notify(props.question ? '错题已更新' : '错题已录入')
     emit('saved', question)
     emit('close')
   } catch (error) {
@@ -75,21 +87,16 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <ModalShell title="录入错题" overline="Error review" wide @close="emit('close')">
+  <ModalShell :title="question ? '编辑错题' : '录入错题'" overline="Error review" wide @close="emit('close')">
     <div v-if="loadingMeta" class="loading-state">正在加载科目…</div>
     <template v-else>
       <label>题目 / 考点<input v-model="form.title" maxlength="256" placeholder="例如：二重积分换元后的积分区域判断"></label>
       <div class="form-row">
         <label>科目
-          <select v-model="form.subject_id">
-            <option v-for="subject in meta.subjects" :key="subject.id" :value="subject.id">{{ subject.name }}</option>
-          </select>
+          <SubjectSelect v-model="form.subject_id" />
         </label>
         <label>关联知识点
-          <select v-model="form.knowledge_point_id">
-            <option :value="null">不关联知识点</option>
-            <option v-for="point in points" :key="point.id" :value="point.id">{{ point.name }}</option>
-          </select>
+          <KnowledgePointSelect v-model="form.knowledge_point_id" :subject-id="form.subject_id" />
         </label>
       </div>
       <div class="form-row">
@@ -97,7 +104,7 @@ async function submit(): Promise<void> {
         <label>错误类型<input v-model="form.error_type" maxlength="64" placeholder="例如：审题不完整"></label>
       </div>
       <button class="primary-button full-button" type="button" :disabled="saving" @click="submit">
-        {{ saving ? '正在保存…' : '保存错题' }}
+        {{ saving ? '正在保存…' : question ? '保存修改' : '保存错题' }}
       </button>
     </template>
   </ModalShell>

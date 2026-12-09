@@ -14,8 +14,10 @@ def week_bounds(day: date) -> tuple[date, date]:
 
 
 def _practice_progress(db: Session, user_id: int, goal: WeeklyGoal, start: date) -> tuple[int, str] | None:
-    for point in db.scalars(select(KnowledgePoint)).all():
-        if f"「{point.name}」" not in goal.title:
+    for point in db.scalars(
+        select(KnowledgePoint).where(KnowledgePoint.owner_id == user_id)
+    ).all():
+        if point.name not in goal.title:
             continue
         minutes = (
             db.scalar(
@@ -102,3 +104,4 @@ def sync_weekly_goals(db: Session, user_id: int) -> None:
             changed = True
     if changed:
         db.commit()
+

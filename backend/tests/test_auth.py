@@ -22,7 +22,7 @@ def test_invalid_login(client: TestClient):
     assert response.status_code == 401
 
 
-def test_register_creates_goal_and_knowledge_state(client: TestClient):
+def test_register_creates_goal_and_empty_knowledge_base(client: TestClient):
     username = f"user_{uuid4().hex[:8]}"
     response = client.post(
         "/api/auth/register",
@@ -37,4 +37,4 @@ def test_register_creates_goal_and_knowledge_state(client: TestClient):
 
     knowledge = client.get("/api/knowledge", headers=headers)
     assert knowledge.status_code == 200
-    assert len(knowledge.json()) >= 6
+    assert knowledge.json() == []

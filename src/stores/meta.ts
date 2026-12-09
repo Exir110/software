@@ -8,6 +8,12 @@ export const meta = reactive({
   loaded: false,
 })
 
+export function resetMeta(): void {
+  meta.subjects = []
+  meta.knowledge = []
+  meta.loaded = false
+}
+
 export async function loadMeta(force = false): Promise<void> {
   if (meta.loaded && !force) return
   const [subjects, knowledge] = await Promise.all([

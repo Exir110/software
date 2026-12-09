@@ -1,6 +1,7 @@
 from .entities import (
     AIRecommendation,
     ExamGoal,
+    FocusSession,
     KnowledgePoint,
     PlanSeed,
     StudyRecord,
@@ -15,6 +16,7 @@ from .entities import (
 __all__ = [
     "AIRecommendation",
     "ExamGoal",
+    "FocusSession",
     "KnowledgePoint",
     "PlanSeed",
     "StudyRecord",

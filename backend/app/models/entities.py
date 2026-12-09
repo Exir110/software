@@ -5,10 +5,12 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -64,9 +66,30 @@ class Subject(Base):
 
 class KnowledgePoint(Base):
     __tablename__ = "knowledge_points"
-    __table_args__ = (UniqueConstraint("subject_id", "name", name="uq_kp_subject_name"),)
+    __table_args__ = (
+        Index(
+            "uq_kp_global_subject_name",
+            "subject_id",
+            "name",
+            unique=True,
+            sqlite_where=text("owner_id IS NULL"),
+            postgresql_where=text("owner_id IS NULL"),
+        ),
+        Index(
+            "uq_kp_owner_subject_name",
+            "owner_id",
+            "subject_id",
+            "name",
+            unique=True,
+            sqlite_where=text("owner_id IS NOT NULL"),
+            postgresql_where=text("owner_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id"), index=True)
     name: Mapped[str] = mapped_column(String(64))
     chapter: Mapped[str] = mapped_column(String(64), default="")
@@ -117,6 +140,8 @@ class StudyTask(Base):
     status: Mapped[str] = mapped_column(String(16), default="待开始", index=True)
     priority: Mapped[str] = mapped_column(String(8), default="中")
     note: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    accumulated_minutes: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_local)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -139,6 +164,7 @@ class StudyRecord(Base):
     correct_count: Mapped[int] = mapped_column(Integer, default=0)
     total_count: Mapped[int] = mapped_column(Integer, default=0)
     self_rating: Mapped[int] = mapped_column(Integer, default=3)
+    source: Mapped[str] = mapped_column(String(16), default="manual")
     mastery_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_local, index=True)
@@ -208,3 +234,20 @@ class PlanSeed(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_local)
 
     user: Mapped["User"] = relationship()
+
+
+class FocusSession(Base):
+    __tablename__ = "focus_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("study_tasks.id"), nullable=True, index=True)
+    planned_minutes: Mapped[int] = mapped_column(Integer, default=25)
+    actual_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_local)
+
+    user: Mapped["User"] = relationship()
+    task: Mapped["StudyTask | None"] = relationship()

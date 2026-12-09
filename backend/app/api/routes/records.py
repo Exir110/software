@@ -79,6 +79,8 @@ def delete_record(
         if task is not None and task.user_id == user.id:
             task.status = "待开始"
             task.completed_at = None
+            task.started_at = None
+            task.accumulated_minutes = 0
 
     db.delete(record)
     db.commit()

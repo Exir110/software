@@ -9,7 +9,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 backend/data/*.db
-backend/data/*.db-journal
+backend/*.db
+backend/*.db-journal
 backend/tests/*.db
 
 # Environment
@@ -22,3 +23,8 @@ backend/tests/*.db
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Backups
+backups/
+.coverage
+htmlcov/

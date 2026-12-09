@@ -4,14 +4,19 @@ import { request } from '../api/client'
 import type { Knowledge, PracticeResult, StudyRecordItem } from '../api/types'
 import { meta, loadMeta } from '../stores/meta'
 import { notify } from '../stores/toast'
-import { fmtDate, fmtDateTime } from '../utils'
+import { fmtDate, fmtDateTime, todayISO } from '../utils'
 import KnowledgePointDialog from '../components/KnowledgePointDialog.vue'
 import PracticeDialog from '../components/PracticeDialog.vue'
+import TaskDialog from '../components/TaskDialog.vue'
 
 const knowledge = ref<Knowledge[]>([])
 const records = ref<StudyRecordItem[]>([])
 const showPointDialog = ref(false)
+const editingPoint = ref<Knowledge | null>(null)
+const showTaskDialog = ref(false)
+const taskPoint = ref<Knowledge | null>(null)
 const recordDeleting = ref<number | null>(null)
+const importing = ref(false)
 const loading = ref(true)
 const loadError = ref('')
 const selectedSubject = ref(0)
@@ -72,11 +77,58 @@ async function loadRecords(): Promise<void> {
   records.value = await request<StudyRecordItem[]>('/records?limit=20')
 }
 
-function onSaved(result: PracticeResult): void {
-  const index = knowledge.value.findIndex((item) => item.id === result.knowledge.id)
-  if (index >= 0) knowledge.value[index] = result.knowledge
-  knowledge.value = [...knowledge.value].sort((a, b) => a.mastery - b.mastery)
-  void loadRecords()
+function onSaved(_result: PracticeResult): void {
+  // 记录练习后重新拉取知识库与学习记录，确保掌握度、排序和统计同步刷新
+  void load()
+}
+
+function openEdit(item: Knowledge): void {
+  editingPoint.value = item
+}
+
+async function deletePoint(item: Knowledge): Promise<void> {
+  if (!window.confirm(`删除自定义知识点「${item.name}」？`)) return
+  try {
+    await request<void>(`/knowledge/${item.id}`, { method: 'DELETE' })
+    notify('知识点已删除')
+    await load()
+  } catch (error) {
+    notify((error as Error).message, 'error')
+  }
+}
+
+function scheduleTask(item: Knowledge): void {
+  taskPoint.value = item
+  showTaskDialog.value = true
+}
+
+async function importTemplates(): Promise<void> {
+  importing.value = true
+  try {
+    const points = await request<Knowledge[]>('/knowledge/import-templates', { method: 'POST' })
+    notify(`已导入 ${points.length} 个默认知识点`)
+    await load()
+  } catch (error) {
+    notify((error as Error).message, 'error')
+  } finally {
+    importing.value = false
+  }
+}
+
+async function exportData(): Promise<void> {
+  try {
+    const data = await request<Record<string, unknown>>('/export')
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `yantu-${todayISO()}.json`
+    anchor.click()
+    URL.revokeObjectURL(url)
+    notify('学习数据已导出')
+  } catch (error) {
+    notify((error as Error).message, 'error')
+  }
 }
 
 async function removeRecord(record: StudyRecordItem): Promise<void> {
@@ -104,6 +156,7 @@ async function removeRecord(record: StudyRecordItem): Promise<void> {
       </div>
       <div class="title-actions">
         <button class="outline-button" type="button" @click="showPointDialog = true">＋ 添加知识点</button>
+        <button class="outline-button" type="button" @click="exportData">⇩ 导出数据</button>
         <button class="outline-button" type="button" @click="refresh">↻ 刷新数据</button>
       </div>
     </section>
@@ -144,7 +197,10 @@ async function removeRecord(record: StudyRecordItem): Promise<void> {
       <section class="knowledge-grid">
         <article v-for="item in filtered" :key="item.id" class="knowledge-card">
           <div class="knowledge-card-top">
-            <span class="subject-mark" :class="subjectClass(item.subject)">{{ item.subject }}</span>
+            <div class="knowledge-badges">
+              <span class="subject-mark" :class="subjectClass(item.subject)">{{ item.subject }}</span>
+              <span v-if="item.is_custom" class="tag tag-plain">个人</span>
+            </div>
             <span class="trend" :class="item.trend">{{ item.trend === 'up' ? '↗' : item.trend === 'down' ? '↘' : '→' }}</span>
           </div>
           <h3>{{ item.name }}</h3>
@@ -163,10 +219,23 @@ async function removeRecord(record: StudyRecordItem): Promise<void> {
               {{ expanded === item.id ? '收起建议' : '查看复习建议' }} <span>→</span>
             </button>
             <button class="outline-button" type="button" @click="practicing = item">记录练习</button>
+            <button class="outline-button" type="button" @click="scheduleTask(item)">安排任务</button>
+            <template v-if="item.is_custom">
+              <button class="outline-button" type="button" @click="openEdit(item)">编辑</button>
+              <button class="outline-button danger-button" type="button" @click="deletePoint(item)">删除</button>
+            </template>
           </div>
         </article>
       </section>
-      <div v-if="!filtered.length" class="empty-state">该科目下还没有知识点。</div>
+      <div v-if="!filtered.length" class="empty-state empty-knowledge">
+        <p>{{ selectedSubject ? '该科目下还没有知识点' : '还没有知识点' }}。添加后就可以关联任务、记录练习。</p>
+        <div class="empty-actions">
+          <button class="outline-button" type="button" @click="showPointDialog = true">添加第一个知识点</button>
+          <button class="outline-button" type="button" :disabled="importing" @click="importTemplates">
+            {{ importing ? '导入中…' : '导入默认知识点' }}
+          </button>
+        </div>
+      </div>
 
       <section class="panel records-panel">
         <div class="panel-heading">
@@ -207,6 +276,19 @@ async function removeRecord(record: StudyRecordItem): Promise<void> {
       v-if="showPointDialog"
       @close="showPointDialog = false"
       @saved="load"
+    />
+    <KnowledgePointDialog
+      v-if="editingPoint"
+      :point="editingPoint"
+      @close="editingPoint = null"
+      @saved="editingPoint = null; load()"
+    />
+    <TaskDialog
+      v-if="showTaskDialog"
+      :default-subject-id="taskPoint?.subject_id"
+      :default-knowledge-point-id="taskPoint?.id"
+      @close="showTaskDialog = false; taskPoint = null"
+      @saved="showTaskDialog = false; taskPoint = null"
     />
   </div>
 </template>

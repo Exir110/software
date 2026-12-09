@@ -1,5 +1,7 @@
 # 研途智学
 
+![CI](https://github.com/Exir110/software/actions/workflows/ci.yml/badge.svg)
+
 面向考研群体的个性化学习规划与知识追踪系统。前后端分离：Vue 3 前端 + FastAPI / SQLAlchemy / SQLite 后端。
 
 ## 当前进度
@@ -24,7 +26,30 @@
   - 学习记录列表与删除回滚掌握度；知识点可新增
   - 目标院校 / 专业 / 分数展示到计划页，保存后当前页立即刷新
   - 时区配置、登录限流、SQLite 轻量迁移、AI provider 明示
-- **M4（待做）**：BKT、真实大模型结构化输出校验、部署与答辩材料
+- **M4 工程化与核心闭环（已完成）**：
+  - `docs/` 文档体系：PRD、SRS、架构、数据模型、API、测试计划、Runbook、ADR
+  - GitHub Actions CI：后端 lint/pytest + 前端 typecheck/build
+  - Docker Compose：Postgres + FastAPI + Nginx 前端
+  - Alembic 基线迁移；SQLite 仅保留为快速演示
+  - request_id、统一错误结构、健康检查、基础指标
+  - 任务计时（开始/暂停/完成实际时长）
+  - 错题编辑科目/知识点/来源
+  - 新用户三步引导
+  - 账户设置（昵称/密码）与个人数据导出
+  - 批量顺延/完成/删除
+  - 浏览器提醒开关
+  - 任务/错题表单内联创建科目与知识点
+  - 新账号空白知识库 + 每用户独立知识点（可一键导入默认模板，改名/删除/掌握度完全隔离）
+  - 后端测试覆盖率约 89%（门禁 85%）
+- **M4.1 学习节奏与复盘（已完成）**：
+  - 番茄钟：25/45 分钟专注、5/10 分钟休息、关联任务、暂停/继续/提前结束、刷新恢复、按账号隔离
+  - 学习日历：右上角日期打开月历，区分已学习/未学习，标记 2h、4h 与番茄，点击日期跳转对应任务
+  - 学习周报：本周/历史周切换、每日时长、任务完成率、番茄数、薄弱知识点与到期错题
+  - 复习队列：错题到期、薄弱知识点、逾期任务统一排队并一键跳转
+  - 学习热力图与成就：365 天活跃度热力图，10/50/100/300/500 小时成就徽章
+  - 番茄记录写入学习时长，并与任务完成去重；休息时间不计入学习时长
+  - 后端测试 39 passed，覆盖率 89.88%
+- **M5（待做）**：BKT、真实大模型结构化输出校验、试点与生产部署
 
 ## 技术栈
 
@@ -81,9 +106,35 @@ npm run dev
 
 默认地址：http://localhost:5173
 
+也可以使用 Docker Compose（Postgres + API + Web）：
+
+```powershell
+docker compose up --build
+# web: http://localhost:8080
+# api: http://localhost:8000
+```
+
 > 前端默认通过 Vite 代理把 `/api` 转发到 `http://127.0.0.1:8000`，无需额外配置 CORS。
 > 如需直连其它后端，可设置 `VITE_API_BASE=http://host:port/api`。
 > 若终端里没有 `npm`，可使用 `node node_modules\vite\bin\vite.js --port 5173`。
+
+## 答辩演示账号
+
+- 用户名：`defense`
+- 密码：`defense1234`
+- 显示名称：答辩演示
+- 登录页已提供“答辩演示账号”一键填充按钮
+
+演示数据包含 12 个知识点、9 道错题、60+ 个任务、365 天番茄与学习记录、周目标、复习队列和成就徽章。热力图覆盖约 300 个活跃学习日、累计约 470 小时，适合直接用于答辩展示。
+
+答辩前如需把“今日任务 / 本周周报 / 热力图”刷新到当天，重新运行：
+
+```powershell
+cd E:\software
+.\.venv\Scripts\python.exe scripts\seed_defense_demo.py
+```
+
+脚本只重建 `defense` 账号的数据，不会影响 `demo` 或其他账号。
 
 首次安装依赖：
 
@@ -127,13 +178,30 @@ python -m venv .venv
 
 任务优先级采用可解释规则：知识点重要度、掌握度、逾期天数和距离考试时间共同决定。AI 负责解释与建议，调度规则负责保证结果可校验。
 
+## 文档
+
+- [文档索引](docs/README.md)
+- [PRD](docs/PRD.md)
+- [SRS](docs/SRS.md)
+- [架构](docs/ARCHITECTURE.md)
+- [数据模型](docs/DATA_MODEL.md)
+- [API](docs/API.md)
+- [测试计划](docs/TEST_PLAN.md)
+- [运行手册](docs/RUNBOOK.md)
+- [需求追踪矩阵](docs/TRACEABILITY_MATRIX.md)
+- [UML/系统图](docs/DIAGRAMS.md)
+- [质量报告](docs/QUALITY_REPORT.md)
+- [演示脚本](docs/DEMO_SCRIPT.md)
+- [安全策略](SECURITY.md)
+- [隐私说明](PRIVACY.md)
+
 ## 主要接口
 
 ```text
 POST   /api/auth/register | /api/auth/login       认证
 GET    /api/auth/me
 GET    /api/goals/current | PUT /api/goals/current 备考目标
-GET    /api/subjects                              科目
+GET    /api/subjects | POST /api/subjects         科目 / 自定义科目
 GET    /api/tasks?date=YYYY-MM-DD                 当日任务
 POST   /api/tasks | PATCH/DELETE /api/tasks/{id}  任务管理（日期/时间冲突校验）
 GET    /api/tasks/overdue | POST /api/tasks/carry-over 逾期任务 / 顺延
@@ -150,7 +218,17 @@ GET    /api/plan                                  计划、阶段、周目标与
 POST   /api/plan/goals | PATCH/DELETE ...         周目标管理（自动进度）
 POST   /api/ai/plan?apply=false|true              AI 计划预览 / 应用
 POST   /api/ai/summary                            每日总结
+GET    /api/export                                导出个人数据（JSON）
 ```
+
+## 数据库迁移
+
+```powershell
+cd backend
+..\.venv\Scripts\alembic.exe upgrade head
+```
+
+SQLite 开发库会在启动时自动补列；生产环境请使用 Alembic + PostgreSQL。
 
 ## 运行测试
 
@@ -159,7 +237,7 @@ cd backend
 ..\.venv\Scripts\python.exe -m pytest
 ```
 
-当前覆盖 23 个用例：登录注册、目标与知识点初始化、仪表盘、任务完成与掌握度更新、练习记录、AI 计划预览/应用、每日时长上限、错题分析与复习间隔、计划阶段与周目标、周目标自动进度、逾期顺延、学习记录回滚、知识点创建、日期/时间冲突校验。
+当前覆盖 34 个用例：登录注册、目标与知识点初始化、仪表盘、任务完成与掌握度更新、任务计时、批量操作、练习记录、AI 计划预览/应用、每日时长上限、错题分析与复习间隔、错题编辑、计划阶段与周目标、周目标自动进度、逾期顺延、学习记录回滚、自定义科目/知识点、账户设置、数据导出、日期/时间冲突校验。覆盖率门禁 85%，当前约 89%。
 
 ## 环境变量
 
@@ -180,3 +258,6 @@ SEED_DEMO=true
 生产环境请务必设置随机 `SECRET_KEY` 并把 `SEED_DEMO` 改为 `false`，否则会保留公开的演示账号。
 
 如果 AI 接口调用失败，后端会自动回退到本地规则，不影响任务规划和学习记录。
+
+
+

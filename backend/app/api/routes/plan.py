@@ -84,28 +84,16 @@ def _week_tasks(db: Session, user_id: int, start: date, end: date) -> list[Study
     )
 
 
-def _ensure_goals(
+def _has_plan_data(db: Session, user_id: int) -> bool:
+    return any(
+        bool(db.scalar(select(func.count()).select_from(model).where(model.user_id == user_id)))
+        for model in (StudyTask, StudyRecord, WrongQuestion)
+    )
+
+
+def _create_default_goals(
     db: Session, user_id: int, week_start: date, week_tasks: list[StudyTask]
 ) -> list[WeeklyGoal]:
-    goals = list(
-        db.scalars(
-            select(WeeklyGoal)
-            .where(WeeklyGoal.user_id == user_id, WeeklyGoal.week_start == week_start)
-            .order_by(WeeklyGoal.id)
-        ).all()
-    )
-    seeded = db.scalar(
-        select(PlanSeed).where(PlanSeed.user_id == user_id, PlanSeed.week_start == week_start)
-    )
-    if seeded is not None:
-        return goals
-
-    # 本周已有用户自建目标：只记录“已初始化”，不再补默认目标
-    if goals:
-        db.add(PlanSeed(user_id=user_id, week_start=week_start))
-        db.commit()
-        return goals
-
     states = list(
         db.scalars(select(UserKnowledge).where(UserKnowledge.user_id == user_id)).all()
     )
@@ -148,11 +136,40 @@ def _ensure_goals(
         )
         db.add(goal)
         created.append(goal)
-    db.add(PlanSeed(user_id=user_id, week_start=week_start))
+    seeded = db.scalar(
+        select(PlanSeed).where(PlanSeed.user_id == user_id, PlanSeed.week_start == week_start)
+    )
+    if seeded is None:
+        db.add(PlanSeed(user_id=user_id, week_start=week_start))
     db.commit()
     for goal in created:
         db.refresh(goal)
     return created
+
+
+def _ensure_goals(
+    db: Session, user_id: int, week_start: date, week_tasks: list[StudyTask]
+) -> list[WeeklyGoal]:
+    goals = list(
+        db.scalars(
+            select(WeeklyGoal)
+            .where(WeeklyGoal.user_id == user_id, WeeklyGoal.week_start == week_start)
+            .order_by(WeeklyGoal.id)
+        ).all()
+    )
+    seeded = db.scalar(
+        select(PlanSeed).where(PlanSeed.user_id == user_id, PlanSeed.week_start == week_start)
+    )
+    if seeded is not None:
+        return goals
+    if goals:
+        db.add(PlanSeed(user_id=user_id, week_start=week_start))
+        db.commit()
+        return goals
+    # 新用户没有任何学习数据时，不自动塞一套和其他账号相同的目标
+    if not _has_plan_data(db, user_id):
+        return []
+    return _create_default_goals(db, user_id, week_start, week_tasks)
 
 
 def _build_week(db: Session, user_id: int, today: date) -> tuple[PlanWeekOut, str]:
@@ -162,16 +179,17 @@ def _build_week(db: Session, user_id: int, today: date) -> tuple[PlanWeekOut, st
     total = len(tasks)
     rate = round(completed / total * 100) if total else 0
 
-    record_minutes = (
-        db.scalar(
-            select(func.coalesce(func.sum(StudyRecord.minutes), 0)).where(
+    week_records = list(
+        db.scalars(
+            select(StudyRecord).where(
                 StudyRecord.user_id == user_id,
                 StudyRecord.created_at >= datetime.combine(start, time.min),
                 StudyRecord.created_at < datetime.combine(end + timedelta(days=1), time.min),
             )
-        )
-        or 0
+        ).all()
     )
+    record_minutes = sum(record.minutes for record in week_records)
+    study_days = len({record.created_at.date() for record in week_records})
 
     week_ago = today - timedelta(days=6)
     recent = list(
@@ -208,6 +226,7 @@ def _build_week(db: Session, user_id: int, today: date) -> tuple[PlanWeekOut, st
         completed_tasks=completed,
         completion_rate=rate,
         minutes=int(record_minutes),
+        study_days=study_days,
         avg_daily_tasks=avg_daily,
         delta_week=delta,
         goals=[_goal_out(db, user_id, goal) for goal in goals],
@@ -223,6 +242,9 @@ def _build_week(db: Session, user_id: int, today: date) -> tuple[PlanWeekOut, st
         remaining = total - completed
         if remaining:
             parts.append(f"还有 {remaining} 个任务待完成。")
+        if goals:
+            done_goals = sum(1 for goal in goals if goal.status == "已完成")
+            parts.append(f"本周目标完成 {done_goals}/{len(goals)}。")
         insight = "".join(parts)
     return week, insight
 
@@ -234,6 +256,12 @@ def get_plan(
     today = today_local()
     goal = db.query(ExamGoal).filter(ExamGoal.user_id == user.id).first()
     week, insight = _build_week(db, user.id, today)
+    phases = build_phases(goal.exam_date if goal else None, today)
+    for phase in phases:
+        phase_tasks = _week_tasks(db, user.id, phase.start, phase.end)
+        phase_total = len(phase_tasks)
+        phase_done = sum(1 for task in phase_tasks if task.status == "已完成")
+        phase.completion_rate = round(phase_done / phase_total * 100) if phase_total else 0
     return PlanOut(
         exam_date=goal.exam_date if goal else None,
         days_remaining=max((goal.exam_date - today).days, 0) if goal else 0,
@@ -242,10 +270,27 @@ def get_plan(
         target_score=goal.target_score if goal else 380,
         daily_minutes=goal.daily_minutes if goal else 180,
         ai_provider=effective_provider(),
-        phases=build_phases(goal.exam_date if goal else None, today),
+        phases=phases,
         week=week,
         insight=insight,
     )
+
+
+@router.post("/goals/suggest", response_model=list[WeeklyGoalOut])
+def suggest_goals(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[WeeklyGoalOut]:
+    start, end = week_bounds(today_local())
+    goals = list(
+        db.scalars(
+            select(WeeklyGoal)
+            .where(WeeklyGoal.user_id == user.id, WeeklyGoal.week_start == start)
+            .order_by(WeeklyGoal.id)
+        ).all()
+    )
+    if not goals:
+        goals = _create_default_goals(db, user.id, start, _week_tasks(db, user.id, start, end))
+    return [_goal_out(db, user.id, goal) for goal in goals]
 
 
 @router.post("/goals", response_model=WeeklyGoalOut, status_code=status.HTTP_201_CREATED)

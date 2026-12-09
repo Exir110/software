@@ -16,6 +16,7 @@ const planApplying = ref(false)
 const showGoalForm = ref(false)
 const newGoal = reactive({ title: '', target_minutes: 60 })
 const savingGoal = ref(false)
+const suggesting = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -85,8 +86,37 @@ async function toggleGoal(goal: WeeklyGoal): Promise<void> {
       body: { status: next },
     })
     Object.assign(goal, updated)
+    await load()
   } catch (error) {
     notify((error as Error).message, 'error')
+  }
+}
+
+async function clearGoals(): Promise<void> {
+  const goals = week.value?.goals ?? []
+  if (!goals.length) return
+  if (!window.confirm(`清空本周 ${goals.length} 个目标？清空后可以重新添加或生成建议。`)) return
+  try {
+    for (const goal of goals) {
+      await request<void>(`/plan/goals/${goal.id}`, { method: 'DELETE' })
+    }
+    notify('本周目标已清空')
+    await load()
+  } catch (error) {
+    notify((error as Error).message, 'error')
+  }
+}
+
+async function suggestGoals(): Promise<void> {
+  suggesting.value = true
+  try {
+    await request('/plan/goals/suggest', { method: 'POST' })
+    notify('已根据当前学习数据生成建议目标')
+    await load()
+  } catch (error) {
+    notify((error as Error).message, 'error')
+  } finally {
+    suggesting.value = false
   }
 }
 
@@ -117,8 +147,8 @@ async function removeGoal(goal: WeeklyGoal): Promise<void> {
   if (!window.confirm(`删除周目标「${goal.title}」？`)) return
   try {
     await request<void>(`/plan/goals/${goal.id}`, { method: 'DELETE' })
-    if (plan.value) plan.value.week.goals = plan.value.week.goals.filter((item) => item.id !== goal.id)
     notify('周目标已删除')
+    await load()
   } catch (error) {
     notify((error as Error).message, 'error')
   }
@@ -159,7 +189,7 @@ async function removeGoal(goal: WeeklyGoal): Promise<void> {
           <div v-for="phase in phases" :key="phase.index" class="phase" :class="phaseClass(phase.status)">
             <span>{{ String(phase.index).padStart(2, '0') }}</span>
             <strong>{{ phase.name }}</strong>
-            <small>{{ range(phase.start, phase.end) }}</small>
+            <small>{{ range(phase.start, phase.end) }} · 任务完成 {{ phase.completion_rate }}%</small>
             <i v-if="phase.status === 'current'">进行中</i>
             <i v-else-if="phase.status === 'done'" class="phase-done">已完成</i>
           </div>
@@ -195,7 +225,12 @@ async function removeGoal(goal: WeeklyGoal): Promise<void> {
               </div>
               <button class="goal-remove" type="button" title="删除目标" @click="removeGoal(goal)">×</button>
             </div>
-            <div v-if="!week?.goals.length" class="empty-state">本周还没有目标。</div>
+            <div v-if="!week?.goals.length" class="empty-state">
+              <p>本周还没有目标。可以自己添加，或根据当前学习数据生成建议。</p>
+              <button class="outline-button" type="button" :disabled="suggesting" @click="suggestGoals">
+                {{ suggesting ? '生成中…' : '生成建议目标' }}
+              </button>
+            </div>
           </div>
 
           <form v-if="showGoalForm" class="inline-form" @submit.prevent="addGoal">
@@ -204,21 +239,26 @@ async function removeGoal(goal: WeeklyGoal): Promise<void> {
             <button class="primary-button" type="submit" :disabled="savingGoal">{{ savingGoal ? '保存中…' : '添加' }}</button>
           </form>
           <button v-else class="add-task-row" type="button" @click="showGoalForm = true"><span>＋</span> 添加周目标</button>
+          <button v-if="week?.goals.length" class="text-button clear-goals-button" type="button" @click="clearGoals">清空本周目标</button>
         </article>
 
         <article class="panel schedule-card">
           <p class="overline">Schedule insight</p>
-          <h2>{{ aiMessage ? 'AI 已更新今日计划' : '计划执行情况' }}</h2>
-          <div class="big-insight" v-if="week?.delta_week !== null && week?.delta_week !== undefined">
-            {{ week.delta_week > 0 ? '+' : '' }}{{ week.delta_week }}<span>%</span>
+          <h2>本周目标与执行</h2>
+          <div class="big-insight">{{ goalRate }}<span>%</span></div>
+          <p class="big-insight-label">本周目标完成度</p>
+          <div class="goal-progress-line">
+            <div class="progress-line"><span :style="{ width: `${goalRate}%` }"></span></div>
+            <span>目标 <b>{{ doneGoals }} / {{ totalGoals }}</b></span>
           </div>
-          <div class="big-insight" v-else>{{ week?.avg_daily_tasks ?? 0 }}<span>个/学习日</span></div>
-          <p>{{ aiMessage || plan.insight }}</p>
-          <p class="ai-mode-line">生成方式：{{ plan.ai_provider === 'openai' ? '大模型' : '本地规则' }}</p>
           <div class="plan-mini-stats">
-            <span>本周任务 <b>{{ week?.completed_tasks }} / {{ week?.total_tasks }}</b></span>
-            <span>学习时长 <b>{{ ((week?.minutes ?? 0) / 60).toFixed(1) }}h</b></span>
+            <span>学习日 <b>{{ week?.study_days ?? 0 }} 天</b></span>
+            <span>任务 <b>{{ week?.completed_tasks }} / {{ week?.total_tasks }}</b></span>
+            <span>时长 <b>{{ ((week?.minutes ?? 0) / 60).toFixed(1) }}h</b></span>
           </div>
+          <p>{{ aiMessage || plan.insight }}</p>
+          <p class="plan-note">勾选周目标只改变目标完成度；学习日、任务和时长来自学习记录。</p>
+          <p class="ai-mode-line">生成方式：{{ plan.ai_provider === 'openai' ? '大模型' : '本地规则' }}</p>
           <button class="text-button" type="button" @click="load">刷新执行数据 <span>→</span></button>
         </article>
       </section>

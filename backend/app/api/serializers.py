@@ -8,6 +8,8 @@ def knowledge_dict(point: KnowledgePoint, state: UserKnowledge | None) -> dict:
     trend = trend_from_delta(state.mastery - state.previous_mastery, state.last_practiced_at) if state else "steady"
     return {
         "id": point.id,
+        "owner_id": point.owner_id,
+        "is_custom": point.owner_id is not None,
         "name": point.name,
         "subject_id": point.subject_id,
         "subject": point.subject.name,
@@ -36,6 +38,16 @@ def task_dict(task: StudyTask, state: UserKnowledge | None) -> dict:
         "status": task.status,
         "priority": task.priority,
         "mastery": round(state.mastery, 1) if state else None,
+        "started_at": task.started_at,
+        "accumulated_minutes": task.accumulated_minutes or 0,
+        "elapsed_minutes": (
+            (task.accumulated_minutes or 0)
+            + (
+                max(0, int((now_local() - task.started_at).total_seconds() // 60))
+                if task.started_at and task.status == "进行中"
+                else 0
+            )
+        ),
         "note": task.note,
     }
 
@@ -45,7 +57,9 @@ def wrong_dict(question: WrongQuestion) -> dict:
     return {
         "id": question.id,
         "title": question.title,
+        "subject_id": question.subject_id,
         "subject": question.subject.name,
+        "knowledge_point_id": question.knowledge_point_id,
         "knowledge_point": question.knowledge_point.name if question.knowledge_point else None,
         "source": question.source,
         "error_type": question.error_type,
@@ -76,6 +90,7 @@ def record_dict(record: StudyRecord) -> dict:
         "correct_count": record.correct_count,
         "total_count": record.total_count,
         "self_rating": record.self_rating,
+        "source": record.source,
         "mastery_delta": record.mastery_delta,
         "note": record.note,
         "created_at": record.created_at,

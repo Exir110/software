@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { request, setToken, clearToken, getToken } from '../api/client'
 import type { TokenResponse, User } from '../api/types'
+import { resetMeta } from './meta'
 
 export const session = reactive({
   user: null as User | null,
@@ -23,6 +24,7 @@ export async function restoreSession(): Promise<void> {
 }
 
 export async function login(username: string, password: string): Promise<void> {
+  resetMeta()
   const response = await request<TokenResponse>('/auth/login', {
     method: 'POST',
     body: { username, password },
@@ -36,6 +38,7 @@ export async function register(
   password: string,
   displayName: string,
 ): Promise<void> {
+  resetMeta()
   const response = await request<TokenResponse>('/auth/register', {
     method: 'POST',
     body: { username, password, display_name: displayName },
@@ -45,6 +48,7 @@ export async function register(
 }
 
 export function logout(): void {
+  resetMeta()
   clearToken()
   session.user = null
 }

@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api/client'
 import type { Dashboard, Knowledge, PlanResponse, SummaryResponse, Task, TaskCompleteResult } from '../api/types'
 import { notify } from '../stores/toast'
 import { fmtShortDate, todayISO, weekdayLabel } from '../utils'
+import { useNow } from '../composables/useNow'
 import AiPlanDialog from '../components/AiPlanDialog.vue'
 import CompleteTaskDialog from '../components/CompleteTaskDialog.vue'
 import SummaryDialog from '../components/SummaryDialog.vue'
 import TaskDialog from '../components/TaskDialog.vue'
 
-const emit = defineEmits<{ navigate: [page: string] }>()
+const emit = defineEmits<{ navigate: [page: string]; openGoal: [] }>()
 
 const dashboard = ref<Dashboard | null>(null)
 const knowledge = ref<Knowledge[]>([])
@@ -42,7 +43,18 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+function onFocusSaved(): void {
+  void load()
+}
+
+onMounted(() => {
+  window.addEventListener('ytx-focus-saved', onFocusSaved)
+  void load()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('ytx-focus-saved', onFocusSaved)
+})
 
 const weak = computed(() => dashboard.value?.weak_points ?? [])
 const todayTasks = computed(() => (dashboard.value?.tasks ?? []).slice(0, 4))
@@ -51,6 +63,7 @@ const weekly = computed(() => dashboard.value?.weekly ?? [])
 const weekMax = computed(() => Math.max(...weekly.value.map((item) => item.minutes), 30))
 const weekTotal = computed(() => weekly.value.reduce((sum, item) => sum + item.minutes, 0))
 const today = todayISO()
+const nowMs = useNow()
 
 const aiText = computed(() => {
   if (aiMessage.value) return aiMessage.value
@@ -58,6 +71,16 @@ const aiText = computed(() => {
   if (!first) return '完成第一个学习任务后，系统会结合练习记录给出建议。'
   return `当前最薄弱的是「${first.name}」，掌握度 ${first.mastery}%。建议今天优先安排一次专项练习，并记录正确率。`
 })
+
+function elapsedText(task: Task): string {
+  const base = task.accumulated_minutes || 0
+  const running =
+    task.status === '进行中' && task.started_at
+      ? Math.max(0, Math.floor((nowMs.value - new Date(task.started_at).getTime()) / 60000))
+      : 0
+  const total = base + running || task.elapsed_minutes || 0
+  return total >= 60 ? `${Math.floor(total / 60)}h ${total % 60}m` : `${total} 分钟`
+}
 
 function minutesText(minutes: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
@@ -152,6 +175,22 @@ async function onCompleted(_result: TaskCompleteResult): Promise<void> {
         <button class="primary-button" type="button" @click="showTaskDialog = true"><span>＋</span> 添加学习任务</button>
       </section>
 
+      <section v-if="!dashboard.today_total" class="panel onboarding-panel">
+        <div>
+          <p class="overline">Getting started</p>
+          <h2>三步开始今天的备考</h2>
+          <div class="onboarding-steps">
+            <span><b>1</b> 设置考试目标</span>
+            <span><b>2</b> 添加第一个任务</span>
+            <span><b>3</b> 完成后记录正确率</span>
+          </div>
+        </div>
+        <div class="onboarding-actions">
+          <button class="outline-button" type="button" @click="emit('openGoal')">设置目标</button>
+          <button class="primary-button" type="button" @click="showTaskDialog = true">添加任务</button>
+        </div>
+      </section>
+
       <section v-if="dashboard.overdue_count" class="overdue-banner">
         <div>
           <strong>{{ dashboard.overdue_count }} 个任务已逾期</strong>
@@ -211,7 +250,8 @@ async function onCompleted(_result: TaskCompleteResult): Promise<void> {
                   <strong>{{ task.title }}</strong>
                   <span class="priority-dot" :class="task.priority === '高' ? 'high' : task.priority === '中' ? 'medium' : 'low'"></span>
                 </div>
-                <span>{{ task.category }} · {{ task.duration_minutes }} 分钟</span>
+                <span v-if="task.status === '进行中'">进行中 · 已学习 {{ elapsedText(task) }} · {{ task.category }}</span>
+                <span v-else>{{ task.category }} · {{ task.duration_minutes }} 分钟</span>
               </div>
               <div class="task-time">{{ task.start_time }}</div>
               <button
@@ -283,7 +323,10 @@ async function onCompleted(_result: TaskCompleteResult): Promise<void> {
               </div>
             </div>
           </div>
-          <div v-else class="empty-state">还没有知识点数据。</div>
+          <div v-else class="empty-state">
+            还没有知识点数据。
+            <button class="text-button" type="button" @click="emit('navigate', 'knowledge')">去添加 <span>→</span></button>
+          </div>
           <div class="chart-legend">
             <span><i class="legend weak"></i>需要重点复习</span>
             <span><i class="legend mid"></i>正在巩固</span>

@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.security import hash_password
+from .knowledge import clone_templates_for_user
 from ..core.clock import today_local
 from ..models import (
     ExamGoal,
@@ -44,11 +45,18 @@ def _ensure_demo_today(db: Session, user: User) -> None:
     if existing is not None:
         return
     subjects = {item.name: item for item in db.scalars(select(Subject)).all()}
-    points = {item.name: item for item in db.scalars(select(KnowledgePoint)).all()}
+    points = {
+        item.name: item
+        for item in db.scalars(
+            select(KnowledgePoint).where(KnowledgePoint.owner_id == user.id)
+        ).all()
+    }
     unfinished_titles = set(
         db.scalars(
             select(StudyTask.title).where(
-                StudyTask.user_id == user.id, StudyTask.status != "已完成"
+                StudyTask.user_id == user.id,
+                StudyTask.scheduled_date == today,
+                StudyTask.status != "已完成",
             )
         ).all()
     )
@@ -118,17 +126,23 @@ def seed_demo(db: Session) -> bool:
         ("408", "操作系统", "进程同步", 5, 4, 56, 52, 21, 12),
         ("政治", "马原", "唯物辩证法", 3, 2, 77, 75, 46, 36),
     ]
-    points: dict[str, KnowledgePoint] = {}
-    for subject_name, chapter, name, importance, difficulty, mastery, previous, practice, correct in knowledge_specs:
-        point = KnowledgePoint(
+    # 先创建模板知识点（owner_id=NULL），再为 demo 复制一份个人知识点。
+    for subject_name, chapter, name, importance, difficulty, *_ in knowledge_specs:
+        template = KnowledgePoint(
+            owner_id=None,
             subject_id=subjects[subject_name].id,
             name=name,
             chapter=chapter,
             importance=importance,
             difficulty=difficulty,
         )
-        db.add(point)
+        db.add(template)
         db.flush()
+
+    mapping = clone_templates_for_user(db, user)
+    points: dict[str, KnowledgePoint] = {}
+    for subject_name, chapter, name, importance, difficulty, mastery, previous, practice, correct in knowledge_specs:
+        point = mapping[(subjects[subject_name].id, name)]
         points[name] = point
         db.add(
             UserKnowledge(
@@ -238,4 +252,5 @@ def seed_demo(db: Session) -> bool:
 
     db.commit()
     return True
+
 

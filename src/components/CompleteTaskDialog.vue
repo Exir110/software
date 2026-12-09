@@ -8,8 +8,17 @@ import ModalShell from './ModalShell.vue'
 const props = defineProps<{ task: Task }>()
 const emit = defineEmits<{ close: []; completed: [result: TaskCompleteResult] }>()
 
+function liveElapsedMinutes(): number {
+  const base = props.task.accumulated_minutes || 0
+  const running =
+    props.task.status === '进行中' && props.task.started_at
+      ? Math.max(0, Math.floor((Date.now() - new Date(props.task.started_at).getTime()) / 60000))
+      : 0
+  return base + running || props.task.elapsed_minutes || props.task.duration_minutes
+}
+
 const form = reactive({
-  minutes: props.task.duration_minutes,
+  minutes: Math.max(1, liveElapsedMinutes()),
   correct_count: '' as string,
   total_count: '' as string,
   self_rating: 3,

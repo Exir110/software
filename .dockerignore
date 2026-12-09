@@ -1,0 +1,10 @@
+node_modules
+dist
+.venv
+.git
+.idea
+backend/data
+backups
+*.pyc
+__pycache__
+.pytest_cache

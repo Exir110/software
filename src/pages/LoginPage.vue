@@ -13,9 +13,17 @@ const form = reactive({
 })
 
 function fillDemo(): void {
+  fillAccount('demo', 'demo1234')
+}
+
+function fillDefense(): void {
+  fillAccount('defense', 'defense1234')
+}
+
+function fillAccount(username: string, password: string): void {
   mode.value = 'login'
-  form.username = 'demo'
-  form.password = 'demo1234'
+  form.username = username
+  form.password = password
   errorMessage.value = ''
 }
 
@@ -89,6 +97,9 @@ const modeTitle = computed(() => (mode.value === 'login' ? '登录你的备考�
 
       <button class="demo-account" type="button" @click="fillDemo">
         演示账号：demo / demo1234
+      </button>
+      <button class="demo-account defense-account" type="button" @click="fillDefense">
+        答辩演示账号：defense / defense1234
       </button>
     </div>
     <p class="login-footnote">研途智学 · 学习规划与知识追踪</p>

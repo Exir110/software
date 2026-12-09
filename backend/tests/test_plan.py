@@ -1,4 +1,8 @@
+from datetime import timedelta
+
 from fastapi.testclient import TestClient
+
+from app.core.clock import today_local
 
 
 def test_plan_shape_and_phases(client: TestClient, demo_headers: dict[str, str]):
@@ -57,6 +61,7 @@ def test_task_can_change_subject_and_point(
             "title": "换绑知识点任务",
             "subject_id": matrix["subject_id"],
             "knowledge_point_id": matrix["id"],
+            "scheduled_date": (today_local() + timedelta(days=1)).isoformat(),
             "start_time": "21:30",
         },
     )

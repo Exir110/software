@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api/client'
-import type { Task, TaskCompleteResult, TaskStatus } from '../api/types'
+import type { Task, TaskBatchResult, TaskCompleteResult, TaskStatus } from '../api/types'
 import { loadMeta, meta } from '../stores/meta'
 import { notify } from '../stores/toast'
 import { todayISO } from '../utils'
+import { useNow } from '../composables/useNow'
 import CompleteTaskDialog from '../components/CompleteTaskDialog.vue'
 import TaskDialog from '../components/TaskDialog.vue'
 
@@ -15,8 +16,20 @@ const loading = ref(true)
 const loadError = ref('')
 const taskFilter = ref<'全部' | TaskStatus>('全部')
 const selectedSubject = ref(0)
-const selectedDate = ref(todayISO())
+function hashDate(): string | null {
+  const raw = window.location.hash.replace(/^#\/?/, '')
+  const [, query] = raw.split('?')
+  if (!query) return null
+  const value = new URLSearchParams(query).get('date')
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+}
+
+const selectedDate = ref(hashDate() ?? todayISO())
+const nowMs = useNow()
 const showTaskDialog = ref(false)
+const batchMode = ref(false)
+const selectedIds = ref<number[]>([])
+const batching = ref(false)
 const editing = ref<Task | null>(null)
 const completing = ref<Task | null>(null)
 
@@ -38,7 +51,14 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  window.addEventListener('hashchange', onHashChange)
+  void load()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', onHashChange)
+})
 
 const filteredTasks = computed(() =>
   tasks.value.filter((task) => {
@@ -53,6 +73,53 @@ const totalMinutes = computed(() =>
     .reduce((sum, task) => sum + task.duration_minutes, 0),
 )
 
+function toggleBatchMode(): void {
+  batchMode.value = !batchMode.value
+  selectedIds.value = []
+}
+
+function toggleSelect(id: number): void {
+  selectedIds.value = selectedIds.value.includes(id)
+    ? selectedIds.value.filter((item) => item !== id)
+    : [...selectedIds.value, id]
+}
+
+async function runBatch(action: 'carry-over' | 'complete' | 'delete'): Promise<void> {
+  if (!selectedIds.value.length) return
+  if (action === 'delete' && !window.confirm(`删除选中的 ${selectedIds.value.length} 个任务？`)) return
+  if (
+    action === 'complete' &&
+    !window.confirm(`批量完成 ${selectedIds.value.length} 个任务？自评默认 3，未关联知识点的任务只记录时长。`)
+  ) {
+    return
+  }
+  batching.value = true
+  try {
+    const result = await request<TaskBatchResult>('/tasks/batch', {
+      method: 'POST',
+      body: { action, ids: selectedIds.value },
+    })
+    notify(result.message)
+    selectedIds.value = []
+    batchMode.value = false
+    await load()
+  } catch (error) {
+    notify((error as Error).message, 'error')
+  } finally {
+    batching.value = false
+  }
+}
+
+function elapsedText(task: Task): string {
+  const base = task.accumulated_minutes || 0
+  const running =
+    task.status === '进行中' && task.started_at
+      ? Math.max(0, Math.floor((nowMs.value - new Date(task.started_at).getTime()) / 60000))
+      : 0
+  const total = base + running || task.elapsed_minutes || 0
+  return total >= 60 ? `${Math.floor(total / 60)}h ${total % 60}m` : `${total} 分钟`
+}
+
 function openCreate(): void {
   editing.value = null
   showTaskDialog.value = true
@@ -65,6 +132,7 @@ function openEdit(task: Task): void {
 
 async function onSaved(task: Task): Promise<void> {
   selectedDate.value = task.scheduled_date
+  syncHashDate()
   await load()
 }
 
@@ -110,7 +178,27 @@ async function onCompleted(_result: TaskCompleteResult): Promise<void> {
   await load()
 }
 
+function syncHashDate(): void {
+  window.history.replaceState(null, '', `#/tasks?date=${selectedDate.value}`)
+}
+
+function onHashChange(): void {
+  const next = hashDate()
+  if (next) {
+    if (next !== selectedDate.value) {
+      selectedDate.value = next
+      void load()
+    }
+    return
+  }
+  if (selectedDate.value !== todayISO()) {
+    selectedDate.value = todayISO()
+    void load()
+  }
+}
+
 async function onDateChange(): Promise<void> {
+  syncHashDate()
   await load()
 }
 
@@ -155,7 +243,16 @@ async function carryOver(): Promise<void> {
       </select>
       <input v-model="selectedDate" class="date-filter" type="date" aria-label="选择日期" @change="onDateChange">
       <span class="filter-summary">{{ filteredTasks.length }} 个任务 · 待完成预计 {{ totalMinutes }} 分钟</span>
+      <button class="outline-button" type="button" @click="toggleBatchMode">{{ batchMode ? '退出批量' : '批量操作' }}</button>
     </section>
+
+    <div v-if="batchMode" class="batch-bar">
+      <span>已选 {{ selectedIds.length }} 个</span>
+      <button class="outline-button" type="button" :disabled="!selectedIds.length || batching" @click="runBatch('carry-over')">顺延到今天</button>
+      <button class="outline-button" type="button" :disabled="!selectedIds.length || batching" @click="runBatch('complete')">批量完成</button>
+      <button class="outline-button danger-button" type="button" :disabled="!selectedIds.length || batching" @click="runBatch('delete')">删除</button>
+      <button class="outline-button" type="button" @click="selectedIds = []">取消选择</button>
+    </div>
 
     <section v-if="overdue.length" class="overdue-banner">
       <div>
@@ -175,6 +272,14 @@ async function carryOver(): Promise<void> {
       </div>
       <template v-else>
         <div v-for="task in filteredTasks" :key="task.id" class="task-detail-row" :class="{ done: task.status === '已完成' }">
+          <input
+            v-if="batchMode"
+            class="select-check"
+            type="checkbox"
+            :checked="selectedIds.includes(task.id)"
+            :aria-label="`选择${task.title}`"
+            @change="toggleSelect(task.id)"
+          >
           <button
             class="task-check large"
             :class="{ checked: task.status === '已完成' }"
@@ -190,7 +295,8 @@ async function carryOver(): Promise<void> {
               <span class="tag" :class="task.priority === '高' ? 'tag-red' : task.priority === '中' ? 'tag-yellow' : 'tag-green'">{{ task.priority }}优先级</span>
               <span class="tag tag-plain">{{ task.status }}</span>
             </div>
-            <span>{{ task.category }} · 预计 {{ task.duration_minutes }} 分钟<span v-if="task.mastery !== null"> · 掌握度 {{ task.mastery }}%</span></span>
+            <span v-if="task.status === '进行中'">进行中 · 已学习 {{ elapsedText(task) }} · {{ task.category }}<span v-if="task.mastery !== null"> · 掌握度 {{ task.mastery }}%</span></span>
+            <span v-else>{{ task.category }} · 预计 {{ task.duration_minutes }} 分钟<span v-if="task.mastery !== null"> · 掌握度 {{ task.mastery }}%</span></span>
             <p v-if="task.note">{{ task.note }}</p>
           </div>
           <span class="detail-time">{{ task.start_time }}</span>

@@ -4,14 +4,53 @@ import { request } from '../api/client'
 import type { Priority, Task, TaskPayload, TaskUpdatePayload } from '../api/types'
 import { loadMeta, meta, pointsOf } from '../stores/meta'
 import { notify } from '../stores/toast'
+import KnowledgePointSelect from './KnowledgePointSelect.vue'
 import ModalShell from './ModalShell.vue'
+import SubjectSelect from './SubjectSelect.vue'
 
 const props = defineProps<{
   task?: Task | null
   defaultDate?: string
+  defaultSubjectId?: number
+  defaultKnowledgePointId?: number
 }>()
 
 const emit = defineEmits<{ close: []; saved: [task: Task] }>()
+
+function minutesOf(value: string): number {
+  const [hours, minutes] = value.split(':').map(Number)
+  return hours * 60 + minutes
+}
+
+function hhmmOf(value: number): string {
+  return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
+}
+
+async function suggestStartTime(): Promise<void> {
+  try {
+    const tasks = await request<Task[]>(`/tasks?date=${form.scheduled_date}`)
+    const now = new Date()
+    let cursor = 9 * 60
+    if (form.scheduled_date === todayISO()) {
+      cursor = Math.max(cursor, now.getHours() * 60 + now.getMinutes() + 5)
+    }
+    cursor = Math.ceil(cursor / 5) * 5
+    const blocked = tasks.map((task) => [
+      minutesOf(task.start_time),
+      minutesOf(task.start_time) + task.duration_minutes,
+    ])
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const conflict = blocked.find(([start, end]) => cursor < end && start < cursor + form.duration_minutes)
+      if (!conflict) {
+        if (cursor + form.duration_minutes <= 23 * 60 + 30) form.start_time = hhmmOf(cursor)
+        return
+      }
+      cursor = Math.ceil((conflict[1] + 10) / 5) * 5
+    }
+  } catch {
+    // 推荐时间失败时保留默认时间，保存时后端仍会给出冲突提示
+  }
+}
 
 function todayISO(): string {
   const now = new Date()
@@ -36,7 +75,7 @@ const saving = ref(false)
 
 onMounted(async () => {
   try {
-    await loadMeta()
+    await loadMeta(true)
   } catch (error) {
     notify((error as Error).message, 'error')
   } finally {
@@ -54,7 +93,9 @@ onMounted(async () => {
       note: props.task.note,
     })
   } else if (meta.subjects.length) {
-    form.subject_id = meta.subjects[0].id
+    form.subject_id = props.defaultSubjectId ?? meta.subjects[0].id
+    form.knowledge_point_id = props.defaultKnowledgePointId ?? null
+    await suggestStartTime()
   }
 })
 
@@ -134,15 +175,10 @@ async function save(): Promise<void> {
       <label>任务名称<input v-model="form.title" maxlength="128" placeholder="例如：概率论条件概率"></label>
       <div class="form-row">
         <label>科目
-          <select v-model="form.subject_id">
-            <option v-for="subject in meta.subjects" :key="subject.id" :value="subject.id">{{ subject.name }}</option>
-          </select>
+          <SubjectSelect v-model="form.subject_id" />
         </label>
         <label>关联知识点
-          <select v-model="form.knowledge_point_id">
-            <option :value="null">不关联知识点</option>
-            <option v-for="point in points" :key="point.id" :value="point.id">{{ point.name }}</option>
-          </select>
+          <KnowledgePointSelect v-model="form.knowledge_point_id" :subject-id="form.subject_id" />
         </label>
       </div>
       <div class="form-row">

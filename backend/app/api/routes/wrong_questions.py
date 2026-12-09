@@ -60,6 +60,8 @@ def create_question(
         point = db.get(KnowledgePoint, payload.knowledge_point_id)
         if point is None or point.subject_id != payload.subject_id:
             raise HTTPException(status_code=400, detail="知识点与科目不匹配")
+        if point.owner_id != user.id:
+            raise HTTPException(status_code=400, detail="无权使用该私有知识点")
     question = WrongQuestion(
         user_id=user.id,
         next_review_at=now_local() + timedelta(days=1),
@@ -80,6 +82,21 @@ def update_question(
 ) -> WrongQuestionOut:
     question = _get_question(db, user.id, question_id)
     updates = payload.model_dump(exclude_unset=True)
+    if "subject_id" in updates or "knowledge_point_id" in updates:
+        subject_id = updates.get("subject_id", question.subject_id)
+        point_id = updates.get("knowledge_point_id", question.knowledge_point_id)
+        if db.get(Subject, subject_id) is None:
+            raise HTTPException(status_code=400, detail="科目不存在")
+        if point_id is not None:
+            point = db.get(KnowledgePoint, point_id)
+            if point is None or point.subject_id != subject_id:
+                raise HTTPException(status_code=400, detail="知识点与科目不匹配")
+            if point.owner_id != user.id:
+                raise HTTPException(status_code=400, detail="无权使用该私有知识点")
+        question.subject_id = subject_id
+        question.knowledge_point_id = point_id
+        updates.pop("subject_id", None)
+        updates.pop("knowledge_point_id", None)
     for field, value in updates.items():
         setattr(question, field, value)
     if updates.get("status") == "已掌握":
@@ -87,6 +104,7 @@ def update_question(
     elif updates.get("status") == "待复习" and question.next_review_at is None:
         question.next_review_at = now_local() + timedelta(days=1)
     db.commit()
+    db.expire_all()
     sync_weekly_goals(db, user.id)
     question = _get_question(db, user.id, question_id)
     return WrongQuestionOut(**wrong_dict(question))

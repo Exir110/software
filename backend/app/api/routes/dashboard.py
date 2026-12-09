@@ -83,6 +83,7 @@ def dashboard(
     points = db.scalars(
         select(KnowledgePoint)
         .options(joinedload(KnowledgePoint.subject))
+        .where(KnowledgePoint.owner_id == user.id)
         .order_by(KnowledgePoint.id)
     ).all()
     knowledge_items = [knowledge_dict(point, states.get(point.id)) for point in points]
