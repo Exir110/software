@@ -24,8 +24,7 @@ def apply_practice(
     total_count: int,
     self_rating: int,
 ) -> float:
-    """Accuracy- and sample-size-weighted update.
-
+    """
     自评只能小幅修正，不能抵消低正确率；题量越少，单次更新幅度越小。
     """
     old = state.mastery

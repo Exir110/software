@@ -48,7 +48,7 @@
   - 复习队列：错题到期、薄弱知识点、逾期任务统一排队并一键跳转
   - 学习热力图与成就：365 天活跃度热力图，10/50/100/300/500 小时成就徽章
   - 番茄记录写入学习时长，并与任务完成去重；休息时间不计入学习时长
-  - 后端测试 39 passed，覆盖率 89.88%
+  - 后端测试 43 passed，覆盖率 89.26%
 - **M5（待做）**：BKT、真实大模型结构化输出校验、试点与生产部署
 
 ## 技术栈
@@ -58,7 +58,7 @@
 后端：FastAPI + SQLAlchemy 2 + SQLite
 认证：JWT + PBKDF2 密码哈希
 测试：pytest + FastAPI TestClient
-AI：OpenAI 兼容接口，默认使用本地规则降级
+AI：千问/OpenAI 兼容接口，默认使用本地规则降级
 ```
 
 ## 目录结构
@@ -237,7 +237,7 @@ cd backend
 ..\.venv\Scripts\python.exe -m pytest
 ```
 
-当前覆盖 34 个用例：登录注册、目标与知识点初始化、仪表盘、任务完成与掌握度更新、任务计时、批量操作、练习记录、AI 计划预览/应用、每日时长上限、错题分析与复习间隔、错题编辑、计划阶段与周目标、周目标自动进度、逾期顺延、学习记录回滚、自定义科目/知识点、账户设置、数据导出、日期/时间冲突校验。覆盖率门禁 85%，当前约 89%。
+当前覆盖 43 个用例：登录注册、目标与知识点初始化、仪表盘、任务完成与掌握度更新、任务计时、批量操作、练习记录、AI 计划预览/应用、每日时长上限、错题分析与复习间隔、错题编辑、计划阶段与周目标、周目标自动进度、逾期顺延、学习记录回滚、自定义科目/知识点、账户设置、数据导出、日期/时间冲突校验。覆盖率门禁 85%，当前约 89%。
 
 ## 环境变量
 
@@ -249,6 +249,9 @@ AI_PROVIDER=local              # local 使用可解释规则，openai 调用兼�
 OPENAI_API_KEY=                # 不要提交到 Git
 OPENAI_BASE_URL=https://api.openai.com/v1
 OPENAI_MODEL=gpt-4o-mini
+# 千问兼容模式示例：
+# OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+# OPENAI_MODEL=qwen3.8-max-0902
 CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173
 SEED_DEMO=true
 ```

@@ -29,6 +29,7 @@
 - 番茄记录与任务完成学习时长去重；休息不计入学习时长
 - Alembic 增量迁移 0002：focus_sessions 与兼容列
 - 答辩演示账号 `defense / defense1234` 与可重复执行的数据生成脚本
+- AI 接入千问 DashScope OpenAI 兼容模式（qwen3.8-max-0902），支持 JSON 输出、思考模式关闭和失败降级
 - SECURITY / PRIVACY 文档
 
 ### Changed

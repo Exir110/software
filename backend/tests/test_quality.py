@@ -10,9 +10,9 @@ from app.db.session import SessionLocal
 from app.models import StudyRecord, StudyTask, User
 
 
-def _goal_payload(exam_date: str = "2026-12-19", daily_minutes: int = 180) -> dict:
+def _goal_payload(exam_date: str | None = None, daily_minutes: int = 180) -> dict:
     return {
-        "exam_date": exam_date,
+        "exam_date": exam_date or (today_local() + timedelta(days=30)).isoformat(),
         "target_school": "目标院校",
         "target_major": "计算机相关专业",
         "target_score": 390,
