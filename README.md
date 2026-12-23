@@ -1,266 +1,257 @@
-# 研途智学
+# 研途智学 —— 面向备考群体的个性化学习规划与知识追踪系统
 
-![CI](https://github.com/Exir110/software/actions/workflows/ci.yml/badge.svg)
+研途智学是一套面向考研等备考场景的个性化学习规划与知识追踪系统。系统围绕“今天学什么、学得怎么样、接下来复习什么”三个问题，把考试目标、学习任务、学习记录、知识掌握度、错题复习与学习复盘连成一条完整的数据链路，形成“任务 → 学习记录 → 知识掌握 → 错题复习 → 学习复盘”的学习闭环。
 
-面向考研群体的个性化学习规划与知识追踪系统。前后端分离：Vue 3 前端 + FastAPI / SQLAlchemy / SQLite 后端。
+系统采用前后端分离架构：前端是 Vue 3 单页应用，后端是 FastAPI REST 服务，数据库同时支持 SQLite（开发 / 演示）与 PostgreSQL（部署）；AI 能力通过 OpenAI 兼容接口接入大模型（如通义千问 DashScope 兼容模式），未配置或调用失败时自动回退到可解释的本地规则。
 
-## 当前进度
+## 一、技术栈
 
-- **M1 工程整理**：目录规范、`.gitignore`、README、TypeScript 编译产物修正
-- **M2 后端基础**：用户认证、考试目标、科目与知识点、学习任务、学习记录、错题、掌握度追踪、AI 计划与错题分析
-- **M3 前后端联调（已完成）**：
-  - 登录 / 注册页，JWT 持久化与自动恢复会话
-  - 统一 API 客户端（`src/api`），Vite `/api` 代理
-  - 总览、任务、知识追踪、错题本、备考计划五个页面全部接入真实接口
-  - 任务增删改查、开始 / 暂停 / 完成（写入学习记录并更新掌握度）
-  - 知识点练习录入、错题录入 / 筛选 / 状态流转 / AI 分析
-  - 备考目标表单、阶段时间轴、本周目标（可增删勾选）、执行洞察
-  - 移除 localStorage 演示数据与所有“只弹提示”的假按钮
-- **M3.1 质量修复（已完成）**：
-  - 考试日期 / 任务日期 / 时间段校验，禁止过去日期、跨天任务和时间冲突
-  - AI 计划改为“预览 → 应用”：从当前时间开始排程，尊重每日学习时长，超出任务进入 deferred
-  - 掌握度改为题量加权，自评只能小幅修正；低于 60% 正确率不允许上涨
-  - 周目标自动联动练习 / 任务完成；删除后不再自动重建
-  - 逾期任务列表与“一键顺延到今天”，逾期任务也会进入 AI 排程
-  - 错题“分析”和“复习”分离，复习间隔按 1/3/7/15/30 天递增，新增今日到期筛选
-  - 学习记录列表与删除回滚掌握度；知识点可新增
-  - 目标院校 / 专业 / 分数展示到计划页，保存后当前页立即刷新
-  - 时区配置、登录限流、SQLite 轻量迁移、AI provider 明示
-- **M4 工程化与核心闭环（已完成）**：
-  - `docs/` 文档体系：PRD、SRS、架构、数据模型、API、测试计划、Runbook、ADR
-  - GitHub Actions CI：后端 lint/pytest + 前端 typecheck/build
-  - Docker Compose：Postgres + FastAPI + Nginx 前端
-  - Alembic 基线迁移；SQLite 仅保留为快速演示
-  - request_id、统一错误结构、健康检查、基础指标
-  - 任务计时（开始/暂停/完成实际时长）
-  - 错题编辑科目/知识点/来源
-  - 新用户三步引导
-  - 账户设置（昵称/密码）与个人数据导出
-  - 批量顺延/完成/删除
-  - 浏览器提醒开关
-  - 任务/错题表单内联创建科目与知识点
-  - 新账号空白知识库 + 每用户独立知识点（可一键导入默认模板，改名/删除/掌握度完全隔离）
-  - 后端测试覆盖率约 89%（门禁 85%）
-- **M4.1 学习节奏与复盘（已完成）**：
-  - 番茄钟：25/45 分钟专注、5/10 分钟休息、关联任务、暂停/继续/提前结束、刷新恢复、按账号隔离
-  - 学习日历：右上角日期打开月历，区分已学习/未学习，标记 2h、4h 与番茄，点击日期跳转对应任务
-  - 学习周报：本周/历史周切换、每日时长、任务完成率、番茄数、薄弱知识点与到期错题
-  - 复习队列：错题到期、薄弱知识点、逾期任务统一排队并一键跳转
-  - 学习热力图与成就：365 天活跃度热力图，10/50/100/300/500 小时成就徽章
-  - 番茄记录写入学习时长，并与任务完成去重；休息时间不计入学习时长
-  - 后端测试 43 passed，覆盖率 89.26%
-- **M5（待做）**：BKT、真实大模型结构化输出校验、试点与生产部署
+| 层次 | 技术 | 说明 |
+|---|---|---|
+| 前端 | Vue 3 + TypeScript + Vite | 组合式 API 单文件组件；`vue-tsc` 类型检查，`vite build` 生产构建 |
+| 前端状态与通信 | 响应式 store + fetch 封装 | 轻量自研 store（会话 / 元数据 / 提示）；统一 `src/api` 客户端附带 JWT；开发环境由 Vite 把 `/api` 代理到后端 |
+| 后端 | Python 3.12 + FastAPI + Pydantic v2 | RESTful API、依赖注入、请求/响应模型校验、自动生成 OpenAPI 文档 |
+| 数据访问 | SQLAlchemy 2 ORM + Alembic | 声明式模型与事务；Alembic 管理增量迁移；SQLite 与 PostgreSQL 共用同一套模型与迁移 |
+| 数据库 | SQLite / PostgreSQL 16 | 开发与测试使用 SQLite（测试用内存库），部署使用 PostgreSQL |
+| 认证与安全 | JWT（HS256）+ PBKDF2-HMAC-SHA256 | 密码加 16 字节随机盐迭代 390000 轮哈希；Token 有效期 7 天；登录失败 1 分钟窗口限流（429） |
+| AI 能力 | OpenAI 兼容 Chat Completions | 默认本地规则；配置 `AI_PROVIDER=openai` 后可接千问 DashScope `qwen3.8-max-0902` 等模型 |
+| AI 解析 | JSON 模式 + 容错提取 | 错题分析请求 `response_format=json_object`，兼容代码块 / 前后说明文字，失败自动降级 |
+| 测试与质量 | pytest + TestClient + pytest-cov + ruff | 43 个后端用例，覆盖率约 89%（门禁 85%）；ruff 静态检查 |
+| 部署与运维 | Docker / Docker Compose / Nginx | `docker compose up --build` 启动 Postgres + API + Nginx 前端；提供健康检查、请求指标与 request_id |
 
-## 技术栈
+## 二、系统架构
+
+### 2.1 总体结构（六层）
 
 ```text
-前端：Vue 3 + TypeScript + Vite
-后端：FastAPI + SQLAlchemy 2 + SQLite
-认证：JWT + PBKDF2 密码哈希
-测试：pytest + FastAPI TestClient
-AI：千问/OpenAI 兼容接口，默认使用本地规则降级
+用户层      浏览器（考生 / 演示账号）
+表现层      Vue 3 SPA：总览、任务、知识追踪、错题本、复习、备考计划 …
+接口层      FastAPI REST：JWT 认证、Pydantic 校验、统一错误响应、OpenAPI 文档
+领域服务层  任务调度、掌握度计算、周目标同步、复盘统计、AI 适配器
+数据层      SQLAlchemy ORM + SQLite / PostgreSQL + Alembic 迁移
+外部服务    可选的 OpenAI 兼容大模型 API、浏览器通知
 ```
 
-## 目录结构
+设计上采用**模块化单体 + 分层**：后端依赖方向严格由外向内 `routes → schemas → services → models → db`。路由只负责参数校验与编排，业务规则集中在服务层，数据访问由 ORM 完成；换数据库或把本地规则换成大模型，都不影响页面与大部分业务代码。
+
+一次请求的固定链路：
+
+```text
+中间件注入 request_id → JWT 依赖解析当前用户 → 路由校验参数 → 服务层计算业务规则 → 事务提交 → Schema 序列化响应
+```
+
+统一错误结构包含 `detail`、`code`、`request_id`；`/api/health` 与 `/api/metrics` 提供健康检查与请求指标。
+
+### 2.2 前端子系统
+
+- `src/pages`：登录、总览、任务、知识追踪、错题本、复习、备考计划等页面
+- `src/components`：任务 / 目标 / 错题弹窗、番茄钟、学习日历、知识点与科目选择等
+- `src/stores`：会话、提示、科目 / 知识点缓存；登录状态保存在 localStorage（ytx-token），刷新自动恢复
+- `src/api`：类型化 API 客户端，统一附带 Token 并解析后端错误结构
+- 登录守卫：未登录跳转登录页；`App.vue` 负责应用外壳、侧边导航与全局通知
+
+### 2.3 后端子系统
+
+- `app/api/routes`：按业务域划分的路由（auth、goals、subjects、tasks、knowledge、records、wrong_questions、plan、ai、dashboard、focus、stats、review、export）
+- `app/schemas`：Pydantic 请求 / 响应模型
+- `app/services`：掌握度、任务调度、周目标、学习跟踪、AI 适配等核心规则
+- `app/models`：SQLAlchemy 2 数据模型（12 张表）
+- `app/core`：配置、时区时钟、安全、错误、指标
+- `app/db`：会话、默认知识库与演示数据
+
+### 2.4 数据模型
+
+`users`（账号）、`exam_goals`（考试目标）、`subjects`（科目）、`knowledge_points`（知识点，模板与私有共存）、`user_knowledge`（用户对知识点的掌握状态）、`study_tasks`（学习任务）、`study_records`（学习记录）、`wrong_questions`（错题）、`weekly_goals`（周目标）、`plan_seeds`（周计划种子）、`focus_sessions`（番茄会话）、`ai_recommendations`（AI 建议）。
+
+数据隔离与事实来源：所有业务查询按 `user_id` 过滤；知识点用 `owner_id` 区分模板（为空）与用户私有，新账号默认空白知识库，可一键导入默认模板；学习记录是学习时长与掌握度变化的事实来源，任务、番茄、统计、成就都围绕它聚合。
+
+### 2.5 关键设计决策
+
+| 决策 | 选择理由 | 代价与应对 |
+|---|---|---|
+| 模块化单体（而非微服务） | 课程周期短、单人可维护，优先完成业务闭环 | 保留分层边界，日后可按接口契约拆分 |
+| SQLite + PostgreSQL 双支持 | 演示零配置、测试可用内存库；部署并发能力更强 | 共用 ORM 与迁移脚本，切换只改连接配置 |
+| 规则优先、AI 增强 | 离线可用、结果可校验、不依赖外部付费 API | AI 只做解释与建议，排程由规则引擎兜底 |
+| 私有知识库 | 账号隔离彻底，数据互不污染 | 提供默认模板一键导入 |
+| 无状态 JWT | 适配前后端分离，服务端无需会话存储 | Token 设 7 天有效期，密码修改后可重新登录 |
+
+## 三、核心原理与关键算法
+
+### 3.1 学习任务闭环与学习时长口径
+
+1. 任务开始后累积计时，完成时按“累计分钟 + 当前段计时”计算本次时长；
+2. 写入学习记录前先扣除该任务已由番茄钟记录的分钟，避免“先专注 25 分钟再完成任务”重复计时；休息时间不计入学习时长；
+3. 学习记录中保存本次掌握度变化量，删除记录时按该值反向调整掌握度，回到删除前水平（可回滚设计）；
+4. 跨午夜的番茄与记录按结束时间归属日期；按天统计统一使用配置时区（默认 `Asia/Shanghai`）；
+5. 日期 / 时间校验：考试日期与任务日期不得早于今天，任务结束不得晚于 24:00，同一用户时间段冲突返回 409。
+
+### 3.2 掌握度更新模型（题量加权）
+
+知识点静态属性与用户掌握状态分表存储：`knowledge_points` 保存科目、名称、重要度等属性，`user_knowledge` 保存掌握度（0–100，初始 50）、练习次数、累计正确数等动态状态。练习录入时按以下公式更新（实现见 `backend/app/services/mastery.py`）：
+
+```text
+a = 正确数 / 总题数
+c = min(max(总题数, 1), 10) / 10           # 题量置信度
+r = 0.08 + 0.22 × c                        # 调整速率
+Δ = (100a − m) × r + (自评 − 3) × 0.8 × c   # m 为旧掌握度
+若 a < 0.6：Δ = min(Δ, −0.5)               # 低正确率不允许上涨
+若 总题数 ≥ 5 且 a ≥ 0.8：Δ += 1           # 高正确率奖励
+Δ 截断到 [−20, 20]，新掌握度 = clamp(m + Δ, 0, 100)
+```
+
+任务完成走更保守的规则：自评 ≤ 2 时 −1，否则 `clamp(0.5 + (自评 − 3) × 0.7, −1.5, 1.5)`。
+
+设计原则：题量越大单次调整越大，避免一两道题造成大幅波动；自评只做小幅修正、不能抵消低正确率；掌握度变化可回滚，保证删除记录后的数据一致。
+
+### 3.3 任务优先级评分
+
+任务评分由知识点重要度、掌握度与紧迫度相乘得到：
+
+```text
+urgency = 1 + min(逾期天数, 14) × 0.12 + max(0, 21 − 距考试天数) × 0.02
+score   = 知识点重要度(1–5) × (1 − 掌握度 / 100) × urgency × 10
+score ≥ 20 高优先级；score ≥ 10 中优先级；其余为低优先级
+```
+
+掌握度越低、知识点越重要、逾期越久、越临近考试，排序越靠前；每条任务都会给出可解释原因（如“掌握度 42%，知识点重要度 5/5，已逾期 3 天”）。
+
+### 3.4 错题与间隔复习
+
+错题的“分析”与“复习”分离：AI 分析只给建议、不计入复习次数；每完成一次复习，按 `1 → 3 → 7 → 15 → 30` 天的间隔递增下一次复习日期，到期错题进入“今日到期”与复习队列。
+
+### 3.5 备考计划与周目标
+
+- 以考试日期为基准自动划分四个阶段：基础（考前 170–110 天）、强化（109–49 天）、冲刺（48–19 天）、模考（18–1 天），给出阶段状态与完成率；
+- 每周最多自动生成 4 条周目标（最薄弱知识点专项、整卷模拟、错题复盘、完成本周计划任务），通过 `plan_seeds` 保证一周只生成一次，删除后不再自动补；
+- 周目标进度自动计算：标题含知识点按该知识点本周学习分钟数、含“完成本周计划任务”按本周任务完成率、含“错题”按掌握数量，达到 100% 自动置为已完成；
+- 逾期任务集中展示并支持一键顺延到今天：起点不早于当前时间 + 5 分钟且不早于 9:00，按 5 分钟取整，段间保留 10 分钟休息，最晚排到 23:30。
+
+### 3.6 AI 适配器与降级
+
+```text
+业务请求 → ai.py 适配层 → 是否配置 OPENAI_API_KEY？
+               ├─ 否 → 本地可解释规则（source = local）
+               └─ 是 → POST {OPENAI_BASE_URL}/chat/completions
+                        ├─ 千问 Qwen3 系列自动带 enable_thinking=false，节省 token
+                        ├─ 错题分析使用 response_format=json_object，400 时去掉该字段重试一次
+                        ├─ 返回文本经 _extract_json 容错解析（代码块 / 前后说明文字）
+                        └─ 任意失败 → 记录日志并回退本地规则（source = local）
+```
+
+AI 负责“解释与建议”（计划说明、错题分析、每日总结），排程与容量约束由规则引擎保证可校验：AI 计划采用“预览 → 应用”两段式，预览不落库；应用时从当前时间开始，按每日学习时长与任务优先级排程，超出容量的任务进入 `deferred`。
+
+## 四、功能模块
+
+| 模块 | 主要功能 |
+|---|---|
+| 账号认证 | 注册（自动创建考试目标与基础数据）、登录、JWT 会话、登录限流、修改昵称 / 密码 |
+| 备考目标 | 考试日期、目标院校、专业、目标分数、每日学习时长；过去日期校验 |
+| 私有知识库 | 默认模板导入、自定义知识点、独立掌握度；被引用的知识点不可删除 |
+| 知识追踪 | 掌握度排序与趋势、练习次数、累计正确数；录入练习并更新掌握度；学习记录查看 / 删除并回滚 |
+| 任务管理 | 增删改查、按日期 / 状态 / 科目筛选、开始 / 暂停 / 完成 / 重置计时、优先级与可解释原因、逾期顺延、批量顺延 / 完成 / 删除 |
+| 番茄钟 | 25 / 45 分钟专注 + 5 / 10 分钟休息、关联任务、暂停 / 继续 / 提前结束、刷新恢复、按账号隔离、写入学习记录并与任务完成去重 |
+| 错题本 | 录入 / 编辑 / 筛选 / 状态流转、AI 分析、间隔复习（1 / 3 / 7 / 15 / 30 天）、今日到期筛选 |
+| 备考计划 | 四阶段时间轴、本周目标自动进度、执行洞察、AI 计划预览 / 应用 |
+| 学习复盘 | 学习日历（月视图，2h / 4h / 番茄徽章）、学习周报（本周 / 历史周）、复习队列（到期错题 + 薄弱知识点 + 逾期任务）、365 天热力图、成就徽章（10 / 50 / 100 / 300 / 500 小时） |
+| 统计总览 | 今日时长、任务完成率、平均掌握度、连续学习天数、逾期提醒、薄弱点推荐、今日总结 |
+| 数据与运维 | 个人数据导出（JSON）、`/api/health` 健康检查、`/api/metrics` 指标、`request_id` 链路、统一错误码 |
+
+## 五、目录结构
 
 ```text
 .
-├── src/
-│   ├── api/                # 请求客户端与类型定义
-│   ├── stores/             # 会话、提示、科目/知识点缓存
-│   ├── components/         # 弹窗与表单组件
-│   ├── pages/              # 登录、总览、任务、知识、错题、计划
-│   ├── App.vue             # 应用外壳、导航与登录守卫
-│   └── style.css
+├── src/                     # 前端源码（Vue 3 + TypeScript）
+│   ├── api/                 # API 客户端与类型定义
+│   ├── stores/              # 会话、提示、元数据缓存
+│   ├── components/          # 弹窗、表单、番茄钟、学习日历等组件
+│   ├── pages/               # 登录、总览、任务、知识、错题、复习、计划
+│   ├── composables/         # 组合式函数
+│   └── App.vue / main.ts / style.css
 ├── backend/
 │   ├── app/
-│   │   ├── api/routes/     # HTTP 路由
-│   │   ├── core/           # 配置与安全
-│   │   ├── db/             # 数据库会话与演示数据
-│   │   ├── models/         # SQLAlchemy 数据模型
-│   │   ├── schemas/        # Pydantic 请求/响应模型
-│   │   └── services/       # 掌握度、调度、AI 服务
-│   └── tests/              # 接口与核心流程测试
+│   │   ├── api/routes/      # 各业务域路由
+│   │   ├── core/            # 配置、时区时钟、安全、错误、指标
+│   │   ├── db/              # 会话、默认知识库与演示数据
+│   │   ├── models/          # SQLAlchemy 模型
+│   │   ├── schemas/         # Pydantic 模型
+│   │   └── services/        # 掌握度、调度、目标、跟踪、AI 适配
+│   ├── alembic/             # 数据库迁移
+│   ├── tests/               # pytest 用例
+│   ├── requirements.txt
+│   └── .env.example
+├── scripts/                 # 开发 / 测试 / 演示数据脚本
+├── Dockerfile.backend / Dockerfile.frontend / docker-compose.yml / nginx.conf
+├── package.json / vite.config.ts / tsconfig*.json / index.html
 └── README.md
 ```
 
-## 启动方式
+## 六、快速开始
 
-需要**两个终端**：一个常驻后端，一个常驻前端。不要在前端 `npm run dev` 的同一个终端里再敲后端命令，否则命令不会执行。
+环境要求：Python 3.11+（开发使用 3.12）、Node.js 18+（开发使用 20）、npm。
 
-### 终端 1：后端（前端所有页面都依赖 API）
+### 1. 后端
 
 ```powershell
-cd E:\software
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+Copy-Item backend\.env.example backend\.env    # 至少修改 SECRET_KEY
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --port 8000
 ```
 
-接口文档：http://localhost:8000/docs
+- 接口文档：http://localhost:8000/docs
+- 默认 SQLite 数据库为 `backend/data/app.db`，启动自动建表；空库时自动写入演示数据。
 
-### 终端 2：前端
-
-```powershell
-cd E:\software
-npm run dev
-```
-
-默认地址：http://localhost:5173
-
-也可以使用 Docker Compose（Postgres + API + Web）：
-
-```powershell
-docker compose up --build
-# web: http://localhost:8080
-# api: http://localhost:8000
-```
-
-> 前端默认通过 Vite 代理把 `/api` 转发到 `http://127.0.0.1:8000`，无需额外配置 CORS。
-> 如需直连其它后端，可设置 `VITE_API_BASE=http://host:port/api`。
-> 若终端里没有 `npm`，可使用 `node node_modules\vite\bin\vite.js --port 5173`。
-
-## 答辩演示账号
-
-- 用户名：`defense`
-- 密码：`defense1234`
-- 显示名称：答辩演示
-- 登录页已提供“答辩演示账号”一键填充按钮
-
-演示数据包含 12 个知识点、9 道错题、60+ 个任务、365 天番茄与学习记录、周目标、复习队列和成就徽章。热力图覆盖约 300 个活跃学习日、累计约 470 小时，适合直接用于答辩展示。
-
-答辩前如需把“今日任务 / 本周周报 / 热力图”刷新到当天，重新运行：
-
-```powershell
-cd E:\software
-.\.venv\Scripts\python.exe scripts\seed_defense_demo.py
-```
-
-脚本只重建 `defense` 账号的数据，不会影响 `demo` 或其他账号。
-
-首次安装依赖：
+### 2. 前端
 
 ```powershell
 npm install
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+npm run dev          # http://localhost:5173
 ```
 
-## 演示账号
+开发环境由 Vite 把 `/api` 代理到 `http://127.0.0.1:8000`，无需额外配置 CORS；如需直连其它后端可设置 `VITE_API_BASE`。
 
-```text
-用户名：demo
-密码：demo1234
+### 3. Docker Compose（Postgres + API + Nginx 前端）
+
+```powershell
+docker compose up --build
+# Web: http://localhost:8080    API: http://localhost:8000
 ```
 
-后端启动时会自动建表；空库时写入演示数据。演示账号跨天启动时会自动补齐当天的 5 条任务，避免“今日任务”为空。
-
-## 功能说明
-
-| 模块 | 能力 |
-|---|---|
-| 登录 / 注册 | 注册即创建考试目标与知识点基础状态；登录状态保存在本地 token，刷新不掉线 |
-| 学习总览 | 今日时长、完成率、平均掌握度、连续学习、逾期提醒、今日任务、薄弱点推荐、周学习节奏、今日总结 |
-| 今日任务 | 按日期 / 状态 / 科目筛选；新建、编辑、删除、开始 / 暂停、完成（记录正确率、自评、备注）；逾期任务一键顺延 |
-| 知识追踪 | 掌握度排序、趋势、练习次数；新增知识点；记录练习；学习记录查看/删除并回滚掌握度 |
-| 错题本 | 录入、按状态 / 科目 / 今日到期筛选、标记掌握、删除；AI 分析与复习分离；复习间隔递增 |
-| 备考计划 | 阶段时间轴；本周目标自动进度；执行洞察；AI 计划预览/应用（尊重每日时长与当前时间） |
-| 备考目标 | 考试日期、院校、专业、目标分数、每日学习时长 |
-
-## 核心业务链路
-
-```text
-登录
-→ 读取考试目标与今日任务
-→ 开始 / 完成任务并写入学习记录
-→ 按正确率和自评更新知识点掌握度
-→ 重新计算薄弱知识点与任务优先级
-→ AI 生成计划说明、错题分析或每日总结
-```
-
-任务优先级采用可解释规则：知识点重要度、掌握度、逾期天数和距离考试时间共同决定。AI 负责解释与建议，调度规则负责保证结果可校验。
-
-## 文档
-
-- [文档索引](docs/README.md)
-- [PRD](docs/PRD.md)
-- [SRS](docs/SRS.md)
-- [架构](docs/ARCHITECTURE.md)
-- [数据模型](docs/DATA_MODEL.md)
-- [API](docs/API.md)
-- [测试计划](docs/TEST_PLAN.md)
-- [运行手册](docs/RUNBOOK.md)
-- [需求追踪矩阵](docs/TRACEABILITY_MATRIX.md)
-- [UML/系统图](docs/DIAGRAMS.md)
-- [质量报告](docs/QUALITY_REPORT.md)
-- [演示脚本](docs/DEMO_SCRIPT.md)
-- [安全策略](SECURITY.md)
-- [隐私说明](PRIVACY.md)
-
-## 主要接口
-
-```text
-POST   /api/auth/register | /api/auth/login       认证
-GET    /api/auth/me
-GET    /api/goals/current | PUT /api/goals/current 备考目标
-GET    /api/subjects | POST /api/subjects         科目 / 自定义科目
-GET    /api/tasks?date=YYYY-MM-DD                 当日任务
-POST   /api/tasks | PATCH/DELETE /api/tasks/{id}  任务管理（日期/时间冲突校验）
-GET    /api/tasks/overdue | POST /api/tasks/carry-over 逾期任务 / 顺延
-POST   /api/tasks/{id}/start | /complete          开始 / 完成
-GET    /api/knowledge | POST /api/knowledge       知识点掌握度 / 新增知识点
-POST   /api/knowledge/{id}/practice               练习记录
-GET    /api/records | DELETE /api/records/{id}    学习记录 / 删除并回滚
-GET    /api/wrong-questions                       错题列表（含 due 标记）
-POST   /api/wrong-questions | PATCH/DELETE ...    错题管理
-POST   /api/wrong-questions/{id}/analyze          AI 错题分析（不计入复习次数）
-POST   /api/wrong-questions/{id}/review           完成一次复习（间隔递增）
-GET    /api/dashboard                             总览聚合（含逾期数与 AI 模式）
-GET    /api/plan                                  计划、阶段、周目标与洞察
-POST   /api/plan/goals | PATCH/DELETE ...         周目标管理（自动进度）
-POST   /api/ai/plan?apply=false|true              AI 计划预览 / 应用
-POST   /api/ai/summary                            每日总结
-GET    /api/export                                导出个人数据（JSON）
-```
-
-## 数据库迁移
+### 4. 运行测试与检查
 
 ```powershell
 cd backend
-..\.venv\Scripts\alembic.exe upgrade head
+..\.venv\Scripts\python.exe -m pytest          # 43 passed，覆盖率约 89%（门禁 85%）
+..\.venv\Scripts\python.exe -m ruff check .    # All checks passed
+cd ..
+npm run build                                  # vue-tsc 类型检查 + vite build
 ```
 
-SQLite 开发库会在启动时自动补列；生产环境请使用 Alembic + PostgreSQL。
+### 5. 环境变量（`backend/.env`）
 
-## 运行测试
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `SECRET_KEY` | 开发占位值 | JWT 签名密钥，部署前必须改为随机长串 |
+| `DATABASE_URL` | `sqlite:///backend/data/app.db` | 可切换为 PostgreSQL 连接串 |
+| `APP_TIMEZONE` | `Asia/Shanghai` | “今天”、每日边界与日期归属统一按该时区 |
+| `AI_PROVIDER` | `local` | `local` 使用本地规则；`openai` 调用 OpenAI 兼容接口 |
+| `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_MODEL` | 空 / OpenAI 官方 / `gpt-4o-mini` | 千问示例：`https://dashscope.aliyuncs.com/compatible-mode/v1` + `qwen3.8-max-0902` |
+| `CORS_ORIGINS` | 本地 5173 / 4173 | 允许的前端来源，逗号分隔 |
+| `SEED_DEMO` | `true` | 是否写入演示账号，生产环境请改为 `false` |
+
+### 6. 演示账号
+
+| 账号 | 密码 | 说明 |
+|---|---|---|
+| `demo` | `demo1234` | 空库启动时自动创建，跨天启动自动补齐当天任务 |
+| `defense` | `defense1234` | 答辩演示账号，登录页可一键填充；数据由脚本生成 |
 
 ```powershell
-cd backend
-..\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe scripts\seed_defense_demo.py   # 只重建 defense 账号的演示数据
 ```
 
-当前覆盖 43 个用例：登录注册、目标与知识点初始化、仪表盘、任务完成与掌握度更新、任务计时、批量操作、练习记录、AI 计划预览/应用、每日时长上限、错题分析与复习间隔、错题编辑、计划阶段与周目标、周目标自动进度、逾期顺延、学习记录回滚、自定义科目/知识点、账户设置、数据导出、日期/时间冲突校验。覆盖率门禁 85%，当前约 89%。
+## 七、测试与质量
 
-## 环境变量
-
-复制 `backend/.env.example` 为 `backend/.env`，至少修改 `SECRET_KEY`（建议 32 个字符以上）。
-
-```text
-APP_TIMEZONE=Asia/Shanghai      # 服务器“今天”与每日边界按该时区计算
-AI_PROVIDER=local              # local 使用可解释规则，openai 调用兼容接口
-OPENAI_API_KEY=                # 不要提交到 Git
-OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL=gpt-4o-mini
-# 千问兼容模式示例：
-# OPENAI_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-# OPENAI_MODEL=qwen3.8-max-0902
-CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173
-SEED_DEMO=true
-```
-
-默认数据库位置为 `backend/data/app.db`，不需要额外配置。
-
-生产环境请务必设置随机 `SECRET_KEY` 并把 `SEED_DEMO` 改为 `false`，否则会保留公开的演示账号。
-
-如果 AI 接口调用失败，后端会自动回退到本地规则，不影响任务规划和学习记录。
-
-
-
+- 后端 43 个 pytest 用例全部通过，覆盖率约 89%（门禁 85%），覆盖登录注册、目标与知识点初始化、仪表盘聚合、任务完成与掌握度更新、任务计时、批量操作、练习记录、AI 计划预览 / 应用、每日时长上限、错题分析与复习间隔、错题编辑、计划阶段与周目标、周目标自动进度、逾期顺延、学习记录回滚、自定义科目 / 知识点、账户设置、数据导出、日期 / 时间冲突校验等；
+- `ruff check` 全部通过；前端 `vue-tsc` 类型检查与 `vite build` 生产构建通过；
+- 本地压测（`scripts/loadtest.py`）中非 AI 接口 P95 低于 100 ms。
